@@ -196,3 +196,24 @@ class Record(Base):
     data: Mapped[dict] = mapped_column(JSONB)
 
     run: Mapped[RecordRun] = relationship(back_populates="records")
+
+
+class RecordIncident(Base):
+    """레코드 작업의 문제 구간. 알림을 실행마다가 아니라 구간마다 보낸다 (ADR-0016).
+
+    처음 통과하지 못한 실행에서 열고, 연속 통과가 이어지거나 사람이 받아들이면 닫는다.
+    작업마다 열린 구간은 하나다.
+    """
+
+    __tablename__ = "record_incidents"
+    __table_args__ = (Index("ix_record_incidents_job_closed", "job", "closed_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job: Mapped[str] = mapped_column(String(40))
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    opened_run_id: Mapped[int] = mapped_column(ForeignKey("record_runs.id", ondelete="CASCADE"))
+    # 처음 실행이 통과하지 못한 이유 (예: "격리: count", "blocked: 차단 응답 429")
+    reason: Mapped[str] = mapped_column(Text)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # recovered (연속 통과) / accepted (사람이 받아들임)
+    closed_by: Mapped[str | None] = mapped_column(String(20))
