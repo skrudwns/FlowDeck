@@ -7,6 +7,7 @@ uv run flowdeck collect --trigger manual
 uv run flowdeck collect --source mockshop --mockshop-url http://127.0.0.1:8020
 uv run flowdeck records collect --job mockshop-list --mockshop-url http://127.0.0.1:8020
 uv run flowdeck records show --job mockshop-list
+uv run flowdeck records accept 42   # 격리된 실행을 받아들이고 건수 기준을 새로 잡기
 uv run flowdeck plan --trigger schedule --github-output "$GITHUB_OUTPUT"
 uv run flowdeck openapi ../web/openapi.json
 """
@@ -33,8 +34,10 @@ from flowdeck.mockshop.client import DEFAULT_BASE_URL as DEFAULT_MOCKSHOP_URL
 from flowdeck.mockshop.client import MockShopClient
 from flowdeck.mockshop.records import JOB as MOCKSHOP_LIST
 from flowdeck.mockshop.records import mockshop_list_source
-from flowdeck.models import Product
-from flowdeck.monitor import evaluate_run, send_ping
+from flowdeck.models import Product, RecordRun
+from flowdeck.monitor import evaluate_run, send_ping, send_signal
+from flowdeck.records.alerts import decide
+from flowdeck.records.review import accept_run
 from flowdeck.records.runner import latest_passed_run, report, run_records
 from flowdeck.records.source import RecordSource
 from flowdeck.scheduler import KST, plan
@@ -72,6 +75,10 @@ def main(argv: list[str] | None = None) -> int:
     records_collect.add_argument("--delay", type=float, default=3.0, help="요청 사이 간격(초)")
     records_show = records.add_parser("show", help="마지막 통과 실행의 레코드")
     records_show.add_argument("--job", choices=[MOCKSHOP_LIST], default=MOCKSHOP_LIST)
+    records_accept = records.add_parser(
+        "accept", help="격리된 실행을 확인하고 받아들이기. 그 실행부터 건수 기준을 새로 잡는다"
+    )
+    records_accept.add_argument("run_id", type=int)
 
     plan_cmd = commands.add_parser(
         "plan", help="이번 호출에서 돌 작업 정하기 (수집 워크플로 첫 단계, ADR-0011)"
@@ -113,6 +120,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "records":
         if args.action == "show":
             return _records_show(session_factory, args.job)
+        if args.action == "accept":
+            return _records_accept(session_factory, args.run_id)
         client = MockShopClient(args.mockshop_url, delay_seconds=args.delay)
         try:
             return _records_collect(session_factory, mockshop_list_source(client), args.trigger)
@@ -195,13 +204,18 @@ def _records_collect(session_factory, source: RecordSource, trigger: str) -> int
         raise
 
     result = report(run)
+    # 알림은 문제 구간 단위: 시작에 fail, 진행 중에는 log, 끝나면 success (ADR-0016)
+    with session_factory() as session:
+        decision = decide(session, session.get(RecordRun, run.id), datetime.now(UTC))
+    print(decision.headline)
     print(result.summary)
     if ping_url:
-        sent = send_ping(ping_url, ok=result.ok, body=result.summary)
-        kind = "정상" if result.ok else "fail"
-        print(f"Healthchecks 신호({kind}): {'보냄' if sent else '전송 실패'}")
+        body = f"{decision.headline}\n{result.summary}"
+        sent = send_signal(ping_url, decision.signal, body)
+        print(f"Healthchecks 신호({decision.signal}): {'보냄' if sent else '전송 실패'}")
     else:
         print("Healthchecks 주소가 없어서 신호를 보내지 않음")
+    # 문제가 있으면 GitHub Actions에서도 실패로 보이게 종료 코드 1
     return 0 if result.ok else 1
 
 
@@ -215,6 +229,17 @@ def _records_show(session_factory, job: str) -> int:
         print(f"{job}: run {run.id}, {started:%Y-%m-%d %H:%M} 한국 시간, {run.record_count}건")
         for record in run.records:
             print(json.dumps(record.data, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+def _records_accept(session_factory, run_id: int) -> int:
+    with session_factory() as session:
+        try:
+            run = accept_run(session, run_id, "cli", datetime.now(UTC))
+        except ControlError as e:
+            print(e, file=sys.stderr)
+            return 1
+        print(f"run {run.id} {run.job}: 받아들임. {run.record_count}건부터 건수 기준을 새로 잡는다")
     return 0
 
 

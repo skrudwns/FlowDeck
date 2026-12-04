@@ -66,7 +66,15 @@ def evaluate_run(session: Session, run_id: int) -> HealthReport:
 
 def send_ping(url: str, ok: bool, body: str, http: httpx.Client | None = None) -> bool:
     """성공이면 체크 주소로, 아니면 /fail로 보낸다. 전송 실패는 수집 결과에 영향을 주지 않는다."""
-    target = url.rstrip("/") + ("" if ok else "/fail")
+    return send_signal(url, "success" if ok else "fail", body, http)
+
+
+# Healthchecks 신호별 경로. log는 상태를 바꾸지 않고 기록만 남긴다 (ADR-0016)
+SIGNAL_SUFFIX = {"success": "", "fail": "/fail", "log": "/log"}
+
+
+def send_signal(url: str, signal: str, body: str, http: httpx.Client | None = None) -> bool:
+    target = url.rstrip("/") + SIGNAL_SUFFIX[signal]
     client = http or httpx.Client(timeout=10.0)
     try:
         response = client.post(target, content=body.encode("utf-8"))

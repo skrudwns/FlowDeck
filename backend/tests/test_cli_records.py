@@ -14,15 +14,19 @@ def source(n, price=1000):
     )
 
 
-def test_collect_sends_fail_ping_when_quarantined(session_factory, monkeypatch):
-    pings = []
+def test_collect_sends_signals_per_incident(session_factory, monkeypatch):
+    signals = []
     monkeypatch.setattr(cli, "_records_ping_url", lambda: "https://hc.example/records")
-    monkeypatch.setattr(cli, "send_ping", lambda url, ok, body: pings.append((url, ok, body)))
+    monkeypatch.setattr(
+        cli, "send_signal", lambda url, signal, body: signals.append((signal, body)) or True
+    )
 
     assert cli._records_collect(session_factory, source(3), "manual") == 0
     assert cli._records_collect(session_factory, source(3, price=None), "manual") == 1
-    assert [ok for _, ok, _ in pings] == [True, False]
-    assert "empty:price 걸림" in pings[1][2]
+    assert cli._records_collect(session_factory, source(3, price=None), "manual") == 1
+    assert [signal for signal, _ in signals] == ["success", "fail", "log"]
+    assert signals[1][1].startswith("문제 구간 #1 시작: 격리: empty:price")
+    assert "empty:price 걸림" in signals[1][1]
 
 
 def test_show_prints_latest_passed_run(session_factory, capsys):
@@ -37,3 +41,13 @@ def test_show_prints_latest_passed_run(session_factory, capsys):
 
 def test_show_without_passed_run(session_factory):
     assert cli._records_show(session_factory, "test-list") == 1
+
+
+def test_accept_command(session_factory, capsys):
+    for h in range(3):
+        run_records(session_factory, source(10), now=lambda h=h: T0 + timedelta(hours=h))
+    run = run_records(session_factory, source(7), now=lambda: T0 + timedelta(hours=3))
+
+    assert cli._records_accept(session_factory, run.id) == 0
+    assert "7건부터 건수 기준" in capsys.readouterr().out
+    assert cli._records_accept(session_factory, run.id) == 1

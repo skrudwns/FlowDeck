@@ -22,6 +22,9 @@ from flowdeck.records.source import FetchError, RecordSource, Row
 
 log = logging.getLogger(__name__)
 
+# 건수 기준과 마지막 통과 실행에 쓰는 판정. accepted는 격리됐다가 사람이 받아들인 실행
+PASSED_VERDICTS = ("pass", "accepted")
+
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
@@ -55,25 +58,38 @@ def collect_once(source: RecordSource, history: Sequence[int]) -> Outcome:
     return Outcome("done", rows=rows, checks=run_checks(rows, source.fields, history))
 
 
-def recent_passed_counts(session: Session, job: str, before: datetime) -> list[int]:
-    return list(
-        session.scalars(
-            select(RecordRun.record_count)
-            .where(
-                RecordRun.job == job,
-                RecordRun.verdict == "pass",
-                RecordRun.started_at < before,
-            )
-            .order_by(RecordRun.started_at.desc())
-            .limit(HISTORY_RUNS)
-        )
+def baseline_start(session: Session, job: str, before: datetime) -> datetime | None:
+    """건수 기준을 새로 잡은 시각: 가장 최근에 받아들인(accepted) 실행의 시작 시각."""
+    return session.scalar(
+        select(RecordRun.started_at)
+        .where(RecordRun.job == job, RecordRun.verdict == "accepted", RecordRun.started_at < before)
+        .order_by(RecordRun.started_at.desc())
+        .limit(1)
     )
+
+
+def recent_passed_counts(session: Session, job: str, before: datetime) -> list[int]:
+    """최근 통과 실행의 레코드 수. 받아들인 실행이 있으면 그 실행부터만 센다 (ADR-0016)."""
+    query = (
+        select(RecordRun.record_count)
+        .where(
+            RecordRun.job == job,
+            RecordRun.verdict.in_(PASSED_VERDICTS),
+            RecordRun.started_at < before,
+        )
+        .order_by(RecordRun.started_at.desc())
+        .limit(HISTORY_RUNS)
+    )
+    start = baseline_start(session, job, before)
+    if start is not None:
+        query = query.where(RecordRun.started_at >= start)
+    return list(session.scalars(query))
 
 
 def latest_passed_run(session: Session, job: str) -> RecordRun | None:
     return session.scalar(
         select(RecordRun)
-        .where(RecordRun.job == job, RecordRun.verdict == "pass")
+        .where(RecordRun.job == job, RecordRun.verdict.in_(PASSED_VERDICTS))
         .order_by(RecordRun.started_at.desc())
         .limit(1)
     )

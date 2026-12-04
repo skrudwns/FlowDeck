@@ -22,6 +22,7 @@ uv run flowdeck collect                            # 다나와 한 번 수집
 uv run flowdeck collect --source mockshop          # 연습 쇼핑몰 한 번 수집 (쇼핑몰을 먼저 띄운다)
 uv run flowdeck records collect --job mockshop-list # 레코드 작업 한 번 실행과 데이터 점검
 uv run flowdeck records show --job mockshop-list    # 마지막 통과 실행의 레코드
+uv run flowdeck records accept 42                   # 격리된 실행을 받아들이고 건수 기준 다시 잡기
 ```
 
 - 연습 쇼핑몰은 `mock-shop/`에서 `uv run mock-shop serve --port 8020`으로 띄운다. 다른 주소면 `--mockshop-url`. 상품은 쇼핑몰 목록 페이지에서 찾으므로 대상 목록 파일이 없다 (`docs/adr/0010-mock-shop.md`).
@@ -30,7 +31,7 @@ uv run flowdeck records show --job mockshop-list    # 마지막 통과 실행의
 - `uv run flowdeck plan --trigger schedule`은 DB의 주기와 수동 실행 요청을 보고 이번에 돌 작업을 정한다. 수집 워크플로의 첫 단계다.
 - 운영 수집은 GitHub Actions(`.github/workflows/collect.yml`)에서 Neon DB로 돈다. 외부 cron 서비스(cron-job.org)가 매시 17분에 GitHub API로 이 워크플로를 실행하고, 워크플로는 `plan` 결과에 따라 작업을 돌린다. GitHub 예약 실행은 이 저장소에서 돌지 않아서 쓰지 않는다 (`docs/adr/0006-external-cron-trigger.md`).
 - 수집이 끝나면 결과를 판정해서 Healthchecks.io에 신호를 보낸다. 문제가 있으면 `/fail`, 신호가 끊기면 Healthchecks.io가 알린다. 신호 주소는 `HEALTHCHECK_URL`이고, 없으면 보내지 않는다 (`docs/adr/0007-collection-monitoring.md`). 워크플로는 다나와에 `HEALTHCHECK_URL`, 연습 쇼핑몰에 `MOCKSHOP_HEALTHCHECK_URL` Secret을 넘긴다.
-- 레코드 작업(`flowdeck.records`)은 가격과 무관한 수집기를 돌린다. 수집기는 레코드와 필드 선언만 돌려주고, 건수와 필수 필드 빈 값 비율을 점검해 걸린 실행은 격리한다. 점검에 걸리거나 차단되면 `RECORDS_HEALTHCHECK_URL`로 fail 신호를 보낸다. 아직 정기 실행에는 넣지 않았다 (`docs/adr/0015-record-jobs-and-data-checks.md`).
+- 레코드 작업(`flowdeck.records`)은 가격과 무관한 수집기를 돌린다. 수집기는 레코드와 필드 선언만 돌려주고, 건수와 필수 필드 빈 값 비율을 점검해 걸린 실행은 격리한다. 신호는 `RECORDS_HEALTHCHECK_URL`로 문제 구간 단위로 보낸다: 시작에 `/fail`, 진행 중에 `/log`, 3번 연속 통과하거나 받아들이면 성공. 아직 정기 실행에는 넣지 않았다 (`docs/adr/0015-record-jobs-and-data-checks.md`, `docs/adr/0016-record-rebaseline-and-incident-alerts.md`).
 - 지키는 원칙: 소수 상품, 요청 사이 3초, robots.txt 확인, 403/429를 받으면 멈춤, 가격·판매처·시각만 저장. 자세한 이유는 `docs/adr/0004-real-data-source-alternatives.md`.
 
 ## 포털 API
