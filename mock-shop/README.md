@@ -8,6 +8,7 @@ FlowDeck 공개 데모용 연습 쇼핑몰 "연습마켓". 상품과 판매처�
 uv sync
 uv run mock-shop serve --port 8020   # http://127.0.0.1:8020/products
 uv run mock-shop serve --at 2026-10-25T14:00+09:00   # 가격 기준 시각 고정. 화면 확인용
+uv run mock-shop serve --layout-changes              # 목록 구조 변경 규칙 켜기
 ```
 
 ## 페이지
@@ -28,6 +29,17 @@ uv run mock-shop serve --at 2026-10-25T14:00+09:00   # 가격 기준 시각 고�
 - 품절: 하루 1/10 확률, 6시간. 상품마다 품절되지 않는 판매처가 하나 있다
 
 `offer_at()`이 돌려주는 `rules`에 적용된 규칙이 들어 있다. 분석 결과와 맞춰 볼 정답으로 쓴다.
+
+## 구조 변경 규칙
+
+`src/mock_shop/layout.py`. 레코드 작업의 데이터 점검(`docs/adr/0015-record-jobs-and-data-checks.md`)을 맞춰 볼 정답이다. `--layout-changes`(또는 `create_app(layout_changes=True)`)일 때만 켜진다. 운영 가격 수집과 아래 테스트용 HTML은 규칙 없이 만든다.
+
+- 상품 행 이름 변경(`li.product-item` → `li.product-card`): 하루 1/20 확률, 6시간
+- 목록 최저가 칸 이름 변경(`span.lowest-price` → `span.from-price`): 하루 1/20, 6시간
+- 다음 페이지 링크 이름 변경(`a.next` → `a.more`): 하루 1/20, 6시간
+- 목록과 상품 페이지 429: 하루 1/30, 2시간
+
+`changes_at()`이 그 시각에 적용된 규칙을 돌려준다.
 
 ## 백엔드 테스트용 HTML
 

@@ -13,7 +13,8 @@ from flowdeck.records.source import Field, Row
 # 건수 비교에 쓰는 최근 통과 실행 수와, 비교를 시작하는 최소 실행 수
 HISTORY_RUNS = 24
 MIN_HISTORY = 3
-# 처음 값 (ADR-0015)
+# 처음 값 (ADR-0015). AN-0006: 다나와 판매처 행 수에서 80%는 정상으로 센 1.38%에 걸렸고
+# 모두 11-03 개편 뒤였다. 그대로 둔다
 MIN_COUNT_RATIO = 0.8
 MAX_EMPTY_RATIO = 0.2
 

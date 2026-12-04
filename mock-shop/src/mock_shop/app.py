@@ -11,6 +11,13 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
 from mock_shop.catalog import PRODUCTS, PRODUCTS_BY_ID
+from mock_shop.layout import (
+    LIST_ITEM_RENAMED,
+    NEXT_RENAMED,
+    PRICE_RENAMED,
+    RATE_LIMITED,
+    changes_at,
+)
 from mock_shop.pricing import KST, Offer, offers_at
 
 PAGE_SIZE = 5
@@ -40,24 +47,32 @@ class NotFound(Exception):
     pass
 
 
-def render_product_list(page: int, at: datetime) -> str:
+class RateLimited(Exception):
+    pass
+
+
+def render_product_list(page: int, at: datetime, changes: tuple[str, ...] = ()) -> str:
+    """changes: 적용할 구조 변경 규칙 (layout.py). 기본은 없음."""
     start = (page - 1) * PAGE_SIZE
     items = PRODUCTS[start : start + PAGE_SIZE]
     if page < 1 or not items:
         raise NotFound("없는 페이지")
+    item_class = "product-card" if LIST_ITEM_RENAMED in changes else "product-item"
+    price_class = "from-price" if PRICE_RENAMED in changes else "lowest-price"
+    next_class = "more" if NEXT_RENAMED in changes else "next"
     rows = []
     for product in items:
         lowest = min(o.price for o in offers_at(product, at) if o.in_stock)
         rows.append(
-            f'<li class="product-item">'
+            f'<li class="{item_class}">'
             f'<a class="product-link" href="/products/{product.id}">{escape(product.name)}</a>'
-            f'<span class="lowest-price">{won(lowest)}부터</span></li>'
+            f'<span class="{price_class}">{won(lowest)}부터</span></li>'
         )
     nav = []
     if page > 1:
         nav.append(f'<a class="prev" href="/products?page={page - 1}">이전</a>')
     if start + PAGE_SIZE < len(PRODUCTS):
-        nav.append(f'<a class="next" href="/products?page={page + 1}">다음</a>')
+        nav.append(f'<a class="{next_class}" href="/products?page={page + 1}">다음</a>')
     body = (
         f'<ul class="product-list">{"".join(rows)}</ul>'
         f'<nav class="pagination">{" ".join(nav)}</nav>'
@@ -79,12 +94,20 @@ def render_product(product_id: str, at: datetime) -> str:
     return _page(product.name, body, at)
 
 
-def create_app(now: Callable[[], datetime] = utc_now) -> FastAPI:
+def create_app(now: Callable[[], datetime] = utc_now, layout_changes: bool = False) -> FastAPI:
+    """layout_changes: 구조 변경 규칙(layout.py)을 켠다. 데이터 점검 확인용 (AN-0006)."""
     app = FastAPI(title="연습마켓", docs_url=None, redoc_url=None, openapi_url=None)
+
+    def current_changes(at: datetime) -> tuple[str, ...]:
+        return changes_at(at) if layout_changes else ()
 
     @app.exception_handler(NotFound)
     def not_found(_request: Request, e: NotFound) -> PlainTextResponse:
         return PlainTextResponse(str(e), status_code=404)
+
+    @app.exception_handler(RateLimited)
+    def rate_limited(_request: Request, _e: RateLimited) -> PlainTextResponse:
+        return PlainTextResponse("요청이 너무 많음", status_code=429)
 
     @app.get("/robots.txt", response_class=PlainTextResponse)
     def robots() -> str:
@@ -96,11 +119,18 @@ def create_app(now: Callable[[], datetime] = utc_now) -> FastAPI:
 
     @app.get("/products", response_class=HTMLResponse)
     def product_list(page: int = Query(1, ge=1)) -> str:
-        return render_product_list(page, now())
+        at = now()
+        changes = current_changes(at)
+        if RATE_LIMITED in changes:
+            raise RateLimited
+        return render_product_list(page, at, changes)
 
     @app.get("/products/{product_id}", response_class=HTMLResponse)
     def product_detail(product_id: str) -> str:
-        return render_product(product_id, now())
+        at = now()
+        if RATE_LIMITED in current_changes(at):
+            raise RateLimited
+        return render_product(product_id, at)
 
     return app
 
