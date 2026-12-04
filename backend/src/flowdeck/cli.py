@@ -5,11 +5,14 @@ uv run flowdeck products list
 uv run flowdeck products deactivate 109680239
 uv run flowdeck collect --trigger manual
 uv run flowdeck collect --source mockshop --mockshop-url http://127.0.0.1:8020
+uv run flowdeck records collect --job mockshop-list --mockshop-url http://127.0.0.1:8020
+uv run flowdeck records show --job mockshop-list
 uv run flowdeck plan --trigger schedule --github-output "$GITHUB_OUTPUT"
 uv run flowdeck openapi ../web/openapi.json
 """
 
 import argparse
+import json
 import logging
 import sys
 from datetime import UTC, datetime
@@ -28,9 +31,13 @@ from flowdeck.mockshop import SOURCE as MOCKSHOP
 from flowdeck.mockshop import mockshop_source
 from flowdeck.mockshop.client import DEFAULT_BASE_URL as DEFAULT_MOCKSHOP_URL
 from flowdeck.mockshop.client import MockShopClient
+from flowdeck.mockshop.records import JOB as MOCKSHOP_LIST
+from flowdeck.mockshop.records import mockshop_list_source
 from flowdeck.models import Product
 from flowdeck.monitor import evaluate_run, send_ping
-from flowdeck.scheduler import plan
+from flowdeck.records.runner import latest_passed_run, report, run_records
+from flowdeck.records.source import RecordSource
+from flowdeck.scheduler import KST, plan
 from flowdeck.sources import Source
 
 
@@ -52,6 +59,19 @@ def main(argv: list[str] | None = None) -> int:
     collect.add_argument("--trigger", choices=["schedule", "manual"], default="manual")
     collect.add_argument("--mockshop-url", default=DEFAULT_MOCKSHOP_URL, help="연습 쇼핑몰 주소")
     collect.add_argument("--delay", type=float, default=3.0, help="요청 사이 간격(초)")
+
+    records = commands.add_parser(
+        "records", help="레코드 작업: 수집하고 데이터 점검 (ADR-0015)"
+    ).add_subparsers(dest="action", required=True)
+    records_collect = records.add_parser("collect", help="레코드 작업 한 번 실행")
+    records_collect.add_argument("--job", choices=[MOCKSHOP_LIST], default=MOCKSHOP_LIST)
+    records_collect.add_argument("--trigger", choices=["schedule", "manual"], default="manual")
+    records_collect.add_argument(
+        "--mockshop-url", default=DEFAULT_MOCKSHOP_URL, help="연습 쇼핑몰 주소"
+    )
+    records_collect.add_argument("--delay", type=float, default=3.0, help="요청 사이 간격(초)")
+    records_show = records.add_parser("show", help="마지막 통과 실행의 레코드")
+    records_show.add_argument("--job", choices=[MOCKSHOP_LIST], default=MOCKSHOP_LIST)
 
     plan_cmd = commands.add_parser(
         "plan", help="이번 호출에서 돌 작업 정하기 (수집 워크플로 첫 단계, ADR-0011)"
@@ -88,6 +108,14 @@ def main(argv: list[str] | None = None) -> int:
             source = danawa_source(client)
         try:
             return _collect(session_factory, source, args.trigger)
+        finally:
+            client.close()
+    if args.command == "records":
+        if args.action == "show":
+            return _records_show(session_factory, args.job)
+        client = MockShopClient(args.mockshop_url, delay_seconds=args.delay)
+        try:
+            return _records_collect(session_factory, mockshop_list_source(client), args.trigger)
         finally:
             client.close()
     if args.action == "add":
@@ -152,10 +180,46 @@ def _collect(session_factory, source: Source, trigger: str) -> int:
     return 0 if report.ok else 1
 
 
+def _records_ping_url() -> str | None:
+    secret = get_settings().records_healthcheck_url
+    return secret.get_secret_value() if secret else None
+
+
+def _records_collect(session_factory, source: RecordSource, trigger: str) -> int:
+    ping_url = _records_ping_url()
+    try:
+        run = run_records(session_factory, source, trigger=trigger)
+    except Exception as e:
+        if ping_url:
+            send_ping(ping_url, ok=False, body=f"{source.job} 수집 중 예상하지 못한 오류: {e!r}")
+        raise
+
+    result = report(run)
+    print(result.summary)
+    if ping_url:
+        sent = send_ping(ping_url, ok=result.ok, body=result.summary)
+        kind = "정상" if result.ok else "fail"
+        print(f"Healthchecks 신호({kind}): {'보냄' if sent else '전송 실패'}")
+    else:
+        print("Healthchecks 주소가 없어서 신호를 보내지 않음")
+    return 0 if result.ok else 1
+
+
+def _records_show(session_factory, job: str) -> int:
+    with session_factory() as session:
+        run = latest_passed_run(session, job)
+        if run is None:
+            print(f"{job}: 통과한 실행이 없음", file=sys.stderr)
+            return 1
+        started = run.started_at.astimezone(KST)
+        print(f"{job}: run {run.id}, {started:%Y-%m-%d %H:%M} 한국 시간, {run.record_count}건")
+        for record in run.records:
+            print(json.dumps(record.data, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
 def _openapi(out: Path) -> int:
     """서버를 띄우지 않고 앱 정의에서 바로 뽑는다. DB에는 접속하지 않는다."""
-    import json
-
     from flowdeck.api.app import create_app
 
     text = json.dumps(create_app().openapi(), ensure_ascii=False, indent=2) + "\n"

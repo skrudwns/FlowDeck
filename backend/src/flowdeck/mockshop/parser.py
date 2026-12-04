@@ -1,6 +1,8 @@
 """연습 쇼핑몰 HTML 파싱. 페이지 구조는 mock-shop/src/mock_shop/app.py.
 
 - 목록: li.product-item 링크에서 상품 ID와 이름, a.next로 다음 페이지가 있는지.
+  가격 수집(parse_product_list)은 못 읽으면 예외를 던지고, 레코드 작업(parse_list_rows)은
+  못 읽은 값을 None으로 두고 데이터 점검에 맡긴다 (ADR-0015).
 - 상품: table.offers의 판매처 행. 품절 행도 읽어서 in_stock=False로 남긴다.
   최저가와 판매처 수는 재고 있는 판매처만으로 계산한다 (ADR-0010).
 """
@@ -33,6 +35,24 @@ def parse_product_list(html: str) -> ListPage:
         # 빈 목록을 그대로 받아들이면 모든 상품이 비활성화된다
         raise ParseError("상품 목록(li.product-item)을 찾지 못함")
     return ListPage(products=tuple(products), has_next=tree.css_first("a.next") is not None)
+
+
+def parse_list_rows(html: str) -> tuple[list[dict[str, object]], bool]:
+    """목록 한 쪽의 상품 행과 다음 페이지가 있는지. 구조가 바뀌어도 예외를 던지지 않는다."""
+    tree = LexborHTMLParser(html)
+    rows = []
+    for item in tree.css("li.product-item"):
+        link = item.css_first("a.product-link")
+        href = (link.attributes.get("href") or "") if link is not None else ""
+        match = re.fullmatch(r"/products/([\w-]+)", href)
+        rows.append(
+            {
+                "product_id": match.group(1) if match else None,
+                "name": _text(link),
+                "lowest_price": _to_int(_text(item.css_first("span.lowest-price"))),
+            }
+        )
+    return rows, tree.css_first("a.next") is not None
 
 
 def parse_product_page(html: str) -> ProductPage:
