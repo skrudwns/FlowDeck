@@ -34,8 +34,9 @@ from flowdeck.mockshop.client import DEFAULT_BASE_URL as DEFAULT_MOCKSHOP_URL
 from flowdeck.mockshop.client import MockShopClient
 from flowdeck.mockshop.records import JOB as MOCKSHOP_LIST
 from flowdeck.mockshop.records import mockshop_list_source
-from flowdeck.models import Product
-from flowdeck.monitor import evaluate_run, send_ping
+from flowdeck.models import Product, RecordRun
+from flowdeck.monitor import evaluate_run, send_ping, send_signal
+from flowdeck.records.alerts import decide
 from flowdeck.records.review import accept_run
 from flowdeck.records.runner import latest_passed_run, report, run_records
 from flowdeck.records.source import RecordSource
@@ -203,13 +204,18 @@ def _records_collect(session_factory, source: RecordSource, trigger: str) -> int
         raise
 
     result = report(run)
+    # 알림은 문제 구간 단위: 시작에 fail, 진행 중에는 log, 끝나면 success (ADR-0016)
+    with session_factory() as session:
+        decision = decide(session, session.get(RecordRun, run.id), datetime.now(UTC))
+    print(decision.headline)
     print(result.summary)
     if ping_url:
-        sent = send_ping(ping_url, ok=result.ok, body=result.summary)
-        kind = "정상" if result.ok else "fail"
-        print(f"Healthchecks 신호({kind}): {'보냄' if sent else '전송 실패'}")
+        body = f"{decision.headline}\n{result.summary}"
+        sent = send_signal(ping_url, decision.signal, body)
+        print(f"Healthchecks 신호({decision.signal}): {'보냄' if sent else '전송 실패'}")
     else:
         print("Healthchecks 주소가 없어서 신호를 보내지 않음")
+    # 문제가 있으면 GitHub Actions에서도 실패로 보이게 종료 코드 1
     return 0 if result.ok else 1
 
 

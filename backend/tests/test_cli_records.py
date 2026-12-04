@@ -14,15 +14,19 @@ def source(n, price=1000):
     )
 
 
-def test_collect_sends_fail_ping_when_quarantined(session_factory, monkeypatch):
-    pings = []
+def test_collect_sends_signals_per_incident(session_factory, monkeypatch):
+    signals = []
     monkeypatch.setattr(cli, "_records_ping_url", lambda: "https://hc.example/records")
-    monkeypatch.setattr(cli, "send_ping", lambda url, ok, body: pings.append((url, ok, body)))
+    monkeypatch.setattr(
+        cli, "send_signal", lambda url, signal, body: signals.append((signal, body)) or True
+    )
 
     assert cli._records_collect(session_factory, source(3), "manual") == 0
     assert cli._records_collect(session_factory, source(3, price=None), "manual") == 1
-    assert [ok for _, ok, _ in pings] == [True, False]
-    assert "empty:price 걸림" in pings[1][2]
+    assert cli._records_collect(session_factory, source(3, price=None), "manual") == 1
+    assert [signal for signal, _ in signals] == ["success", "fail", "log"]
+    assert signals[1][1].startswith("문제 구간 #1 시작: 격리: empty:price")
+    assert "empty:price 걸림" in signals[1][1]
 
 
 def test_show_prints_latest_passed_run(session_factory, capsys):

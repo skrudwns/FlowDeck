@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from flowdeck.control import ControlError
 from flowdeck.models import AuditLog, RecordRun
+from flowdeck.records.alerts import close_on_accept
 
 
 def accept_run(session: Session, run_id: int, actor: str, now: datetime) -> RecordRun:
@@ -30,5 +31,7 @@ def accept_run(session: Session, run_id: int, actor: str, now: datetime) -> Reco
             detail=f"{run.record_count}건, 걸린 점검: {', '.join(failed)}. 이 실행부터 건수 기준",
         )
     )
+    # 열린 문제 구간을 닫는다. 다음 통과 실행이 성공 신호를 보낸다 (ADR-0016)
+    close_on_accept(session, run.job, now)
     session.commit()
     return run
