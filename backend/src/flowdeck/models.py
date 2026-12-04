@@ -145,7 +145,7 @@ class AuditLog(Base):
     # portal / cli / migration. 인증이 없어서 사람 대신 경로를 남긴다
     actor: Mapped[str] = mapped_column(String(20))
     # product_added / product_reactivated / product_deactivated / schedule_changed / run_requested /
-    # data_fixed (마이그레이션의 데이터 정정)
+    # data_fixed (마이그레이션의 데이터 정정) / record_run_accepted (ADR-0016)
     action: Mapped[str] = mapped_column(String(40))
     target: Mapped[str] = mapped_column(Text)
     detail: Mapped[str | None] = mapped_column(Text)
@@ -170,7 +170,8 @@ class RecordRun(Base):
     # schedule / manual
     trigger: Mapped[str] = mapped_column(String(20))
     record_count: Mapped[int] = mapped_column(Integer, default=0)
-    # done일 때만: pass / quarantined. 격리된 실행의 레코드는 마지막 통과 실행 조회에서 빠진다
+    # done일 때만: pass / quarantined / accepted. 격리된 실행의 레코드는 마지막 통과 실행 조회에서
+    # 빠진다. accepted는 격리됐다가 사람이 받아들인 실행으로, 통과로 치고 건수 기준을 새로 잡는다
     verdict: Mapped[str | None] = mapped_column(String(20))
     # 점검 결과 목록: [{"name", "passed", "message"}]
     checks: Mapped[list | None] = mapped_column(JSONB)

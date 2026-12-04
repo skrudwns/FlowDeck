@@ -37,3 +37,13 @@ def test_show_prints_latest_passed_run(session_factory, capsys):
 
 def test_show_without_passed_run(session_factory):
     assert cli._records_show(session_factory, "test-list") == 1
+
+
+def test_accept_command(session_factory, capsys):
+    for h in range(3):
+        run_records(session_factory, source(10), now=lambda h=h: T0 + timedelta(hours=h))
+    run = run_records(session_factory, source(7), now=lambda: T0 + timedelta(hours=3))
+
+    assert cli._records_accept(session_factory, run.id) == 0
+    assert "7건부터 건수 기준" in capsys.readouterr().out
+    assert cli._records_accept(session_factory, run.id) == 1
