@@ -2,6 +2,7 @@
 
 uv run mock-shop serve --port 8020
 uv run mock-shop serve --at 2026-10-25T14:00+09:00   # 가격 기준 시각 고정 (화면 확인용)
+uv run mock-shop serve --layout-changes              # 목록 구조 변경 규칙 켜기 (AN-0006)
 uv run mock-shop fixtures ../backend/tests/fixtures
 """
 
@@ -29,6 +30,12 @@ def main(argv: list[str] | None = None) -> int:
         help="가격 기준 시각을 고정한다 (예: 2026-10-25T14:00+09:00). 시간대 필수",
     )
 
+    serve.add_argument(
+        "--layout-changes",
+        action="store_true",
+        help="목록 페이지 구조 변경 규칙(layout.py)을 켠다. 데이터 점검 확인용",
+    )
+
     fixtures = commands.add_parser(
         "fixtures", help="정해 둔 시각의 페이지를 파일로 저장 (백엔드 파서 테스트용)"
     )
@@ -36,11 +43,11 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     if args.command == "serve":
-        return _serve(args.host, args.port, args.at)
+        return _serve(args.host, args.port, args.at, args.layout_changes)
     return _fixtures(args.out_dir)
 
 
-def _serve(host: str, port: int, at: datetime | None) -> int:
+def _serve(host: str, port: int, at: datetime | None, layout_changes: bool) -> int:
     import uvicorn
 
     from mock_shop.app import create_app, utc_now
@@ -48,7 +55,7 @@ def _serve(host: str, port: int, at: datetime | None) -> int:
     if at is not None and at.tzinfo is None:
         print("--at에는 시간대를 붙인다 (예: +09:00)", file=sys.stderr)
         return 2
-    app = create_app(now=(lambda: at) if at else utc_now)
+    app = create_app(now=(lambda: at) if at else utc_now, layout_changes=layout_changes)
     uvicorn.run(app, host=host, port=port)
     return 0
 
