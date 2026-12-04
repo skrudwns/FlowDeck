@@ -32,6 +32,7 @@
 - [ADR-0012](adr/0012-collect-single-job.md) 수집 워크플로를 한 job으로: 비공개 저장소의 Actions 사용 시간 줄이기
 - [ADR-0013](adr/0013-validation-datasets.md) 분석 검증용 외부 실데이터: TCPD·TCPDBench, 참가격, 통계청 지수
 - [ADR-0014](adr/0014-price-signals-on-request.md) 가격 신호는 저장하지 않고 API 요청 때 계산
+- [ADR-0015](adr/0015-record-jobs-and-data-checks.md) 레코드 수집 작업: 새 테이블(JSONB), 관대한 파서 + 데이터 점검(건수, 빈 값), 걸린 실행은 격리
 
 ## 트러블슈팅
 
