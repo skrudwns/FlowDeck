@@ -1,4 +1,4 @@
-"""수집 데이터와 제어 테이블. 구조와 이유는 docs/adr/0005, 0010, 0011."""
+"""수집 데이터와 제어 테이블. 구조와 이유는 docs/adr/0005, 0010, 0011, 0015."""
 
 from datetime import datetime
 
@@ -14,6 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -148,3 +149,49 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(40))
     target: Mapped[str] = mapped_column(Text)
     detail: Mapped[str | None] = mapped_column(Text)
+
+
+class RecordRun(Base):
+    """레코드 수집 작업의 실행 한 번 (ADR-0015).
+
+    가격 수집(collection_runs)과 달리 수집기가 돌려준 레코드를 점검하고 통과 여부를 남긴다.
+    """
+
+    __tablename__ = "record_runs"
+    __table_args__ = (Index("ix_record_runs_job_started", "job", "started_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # 작업 이름 (예: mockshop-list)
+    job: Mapped[str] = mapped_column(String(40))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # running / done / failed / blocked
+    status: Mapped[str] = mapped_column(String(20))
+    # schedule / manual
+    trigger: Mapped[str] = mapped_column(String(20))
+    record_count: Mapped[int] = mapped_column(Integer, default=0)
+    # done일 때만: pass / quarantined. 격리된 실행의 레코드는 마지막 통과 실행 조회에서 빠진다
+    verdict: Mapped[str | None] = mapped_column(String(20))
+    # 점검 결과 목록: [{"name", "passed", "message"}]
+    checks: Mapped[list | None] = mapped_column(JSONB)
+    error_message: Mapped[str | None] = mapped_column(Text)
+
+    records: Mapped[list["Record"]] = relationship(
+        back_populates="run", cascade="all, delete-orphan", order_by="Record.id"
+    )
+
+
+class Record(Base):
+    """수집기가 돌려준 레코드 하나. 항목은 작업마다 달라서 JSONB로 둔다."""
+
+    __tablename__ = "records"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey("record_runs.id", ondelete="CASCADE"), index=True
+    )
+    # 작업이 정한 키 필드의 값. 구조가 바뀌어 못 읽으면 비어 있을 수 있다
+    key: Mapped[str | None] = mapped_column(Text)
+    data: Mapped[dict] = mapped_column(JSONB)
+
+    run: Mapped[RecordRun] = relationship(back_populates="records")
