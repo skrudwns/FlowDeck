@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     mockshop_healthcheck_url: SecretStr | None = None
     # 레코드 작업 체크 (ADR-0015). 점검에 걸리거나 차단되면 fail 신호를 보낸다
     records_healthcheck_url: SecretStr | None = None
+    # 참가격 Open API 인증키 (공공데이터포털 15158701). chamgagyeok-prices 작업에서 쓴다
+    data_go_kr_key: SecretStr | None = None
 
     # 포털에서 수집 워크플로를 바로 실행할 때 쓴다 (ADR-0011). 없으면 다음 정기 호출 때 실행된다.
     # 모두 PORTAL_ 접두어를 붙인다. Actions가 자동으로 넣는 GITHUB_TOKEN, GITHUB_REPOSITORY,

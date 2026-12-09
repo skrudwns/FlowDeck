@@ -8,6 +8,8 @@ uv run flowdeck collect --source mockshop --mockshop-url http://127.0.0.1:8020
 uv run flowdeck records collect --job mockshop-list --mockshop-url http://127.0.0.1:8020
 uv run flowdeck records show --job mockshop-list
 uv run flowdeck records accept 42   # 격리된 실행을 받아들이고 건수 기준을 새로 잡기
+uv run flowdeck records collect --job chamgagyeok-prices   # 새 조사일이 없으면 건너뜀
+uv run flowdeck brief --out brief.md --csv brief.csv --keyword 라면 우유
 uv run flowdeck plan --trigger schedule --github-output "$GITHUB_OUTPUT"
 uv run flowdeck openapi ../web/openapi.json
 """
@@ -16,11 +18,17 @@ import argparse
 import json
 import logging
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
+from flowdeck.brief.cards import build_brief
+from flowdeck.brief.render import render_csv, render_markdown
+from flowdeck.chamgagyeok.client import ChamgagyeokClient
+from flowdeck.chamgagyeok.records import CHAINS as CHAMGAGYEOK_CHAINS
+from flowdeck.chamgagyeok.records import JOB as CHAMGAGYEOK
+from flowdeck.chamgagyeok.records import chamgagyeok_source, recent_survey_dates
 from flowdeck.collector import run_collection
 from flowdeck.config import get_settings
 from flowdeck.control import ControlError, add_danawa_product, set_product_active
@@ -34,7 +42,7 @@ from flowdeck.mockshop.client import DEFAULT_BASE_URL as DEFAULT_MOCKSHOP_URL
 from flowdeck.mockshop.client import MockShopClient
 from flowdeck.mockshop.records import JOB as MOCKSHOP_LIST
 from flowdeck.mockshop.records import mockshop_list_source
-from flowdeck.models import Product, RecordRun
+from flowdeck.models import Product, Record, RecordRun
 from flowdeck.monitor import evaluate_run, send_ping, send_signal
 from flowdeck.records.alerts import decide
 from flowdeck.records.review import accept_run
@@ -67,18 +75,28 @@ def main(argv: list[str] | None = None) -> int:
         "records", help="레코드 작업: 수집하고 데이터 점검 (ADR-0015)"
     ).add_subparsers(dest="action", required=True)
     records_collect = records.add_parser("collect", help="레코드 작업 한 번 실행")
-    records_collect.add_argument("--job", choices=[MOCKSHOP_LIST], default=MOCKSHOP_LIST)
+    records_collect.add_argument(
+        "--job", choices=[MOCKSHOP_LIST, CHAMGAGYEOK], default=MOCKSHOP_LIST
+    )
     records_collect.add_argument("--trigger", choices=["schedule", "manual"], default="manual")
     records_collect.add_argument(
         "--mockshop-url", default=DEFAULT_MOCKSHOP_URL, help="연습 쇼핑몰 주소"
     )
     records_collect.add_argument("--delay", type=float, default=3.0, help="요청 사이 간격(초)")
     records_show = records.add_parser("show", help="마지막 통과 실행의 레코드")
-    records_show.add_argument("--job", choices=[MOCKSHOP_LIST], default=MOCKSHOP_LIST)
+    records_show.add_argument("--job", choices=[MOCKSHOP_LIST, CHAMGAGYEOK], default=MOCKSHOP_LIST)
     records_accept = records.add_parser(
         "accept", help="격리된 실행을 확인하고 받아들이기. 그 실행부터 건수 기준을 새로 잡는다"
     )
     records_accept.add_argument("run_id", type=int)
+
+    brief = commands.add_parser(
+        "brief", help="참가격 마지막 통과 실행으로 생필품 가격 브리프 만들기 (AN-0008)"
+    )
+    brief.add_argument("--out", type=Path, required=True, help="마크다운 파일")
+    brief.add_argument("--csv", type=Path, help="상품 전체 표 (CSV)")
+    brief.add_argument("--keyword", nargs="*", default=[], help="관심 상품 이름·분류 검색어")
+    brief.add_argument("--good", nargs="*", default=[], help="관심 상품 goodId")
 
     plan_cmd = commands.add_parser(
         "plan", help="이번 호출에서 돌 작업 정하기 (수집 워크플로 첫 단계, ADR-0011)"
@@ -122,11 +140,15 @@ def main(argv: list[str] | None = None) -> int:
             return _records_show(session_factory, args.job)
         if args.action == "accept":
             return _records_accept(session_factory, args.run_id)
+        if args.job == CHAMGAGYEOK:
+            return _chamgagyeok_collect(session_factory, args.trigger)
         client = MockShopClient(args.mockshop_url, delay_seconds=args.delay)
         try:
             return _records_collect(session_factory, mockshop_list_source(client), args.trigger)
         finally:
             client.close()
+    if args.command == "brief":
+        return _brief(session_factory, args.out, args.csv, args.keyword, args.good)
     if args.action == "add":
         return _add(session_factory, args.pcodes)
     if args.action == "deactivate":
@@ -240,6 +262,56 @@ def _records_accept(session_factory, run_id: int) -> int:
             print(e, file=sys.stderr)
             return 1
         print(f"run {run.id} {run.job}: 받아들임. {run.record_count}건부터 건수 기준을 새로 잡는다")
+    return 0
+
+
+def _latest_survey_date(session, job: str) -> str | None:
+    """마지막 통과 실행에 들어 있는 가장 최근 조사일 (YYYY-MM-DD)."""
+    run = latest_passed_run(session, job)
+    if run is None:
+        return None
+    return session.scalar(
+        select(func.max(Record.data["date"].astext)).where(Record.run_id == run.id)
+    )
+
+
+def _chamgagyeok_collect(session_factory, trigger: str) -> int:
+    secret = get_settings().data_go_kr_key
+    if secret is None:
+        print("DATA_GO_KR_KEY가 없음", file=sys.stderr)
+        return 1
+    client = ChamgagyeokClient(secret.get_secret_value())
+    try:
+        # 조사는 대체로 2주마다라 새 조사일이 없으면 실행을 남기지 않는다
+        latest = recent_survey_dates(client, date.today(), count=1)[0]
+        latest = f"{latest[:4]}-{latest[4:6]}-{latest[6:]}"
+        with session_factory() as session:
+            stored = _latest_survey_date(session, CHAMGAGYEOK)
+        if stored == latest:
+            print(f"{CHAMGAGYEOK}: 새 조사일 없음 (마지막 {latest}). 건너뜀")
+            return 0
+        return _records_collect(session_factory, chamgagyeok_source(client), trigger)
+    finally:
+        print(f"참가격 API 요청 {client.calls}건")
+        client.close()
+
+
+def _brief(
+    session_factory, out: Path, csv_path: Path | None, keywords: list[str], goods: list[str]
+) -> int:
+    with session_factory() as session:
+        run = latest_passed_run(session, CHAMGAGYEOK)
+        if run is None:
+            print(f"{CHAMGAGYEOK}: 통과한 실행이 없음", file=sys.stderr)
+            return 1
+        rows = [r.data for r in run.records]
+        label = f"run {run.id} ({run.started_at.astimezone(KST):%Y-%m-%d} 수집, 점검 통과)"
+    brief = build_brief(rows, CHAMGAGYEOK_CHAINS)
+    out.write_text(render_markdown(brief, label, keywords, goods), encoding="utf-8")
+    print(f"저장: {out} (상품 {len(brief.cards)}개, 조사일 {brief.date})")
+    if csv_path:
+        csv_path.write_text(render_csv(brief), encoding="utf-8")
+        print(f"저장: {csv_path}")
     return 0
 
 
