@@ -78,7 +78,7 @@ def test_markdown_and_csv():
     text = render_markdown(brief, "run 7", keywords=["상품2"])
     assert text.startswith(f"# 생필품 가격 브리프: {NOW} 조사")
     assert "## 관심 상품 (1개)" in text
-    assert "| 상품2 | C (이번 조사) | 400원 | 400원 ~ 500원 (3곳) | 16% 낮음 |" in text
+    assert "| 상품2 | C (이번 조사) | 400원 | - | - | 400원 ~ 500원 (3곳) | 16% 낮음 |" in text
     assert "| 상품1 | A (확인됨) | 900원 (세일 표기) |" in text
     assert "| 상품2 | B | C | 400원 |" in text
     assert "84.5%가 그대로" in text and "75.2%가 그대로" in text
@@ -87,3 +87,31 @@ def test_markdown_and_csv():
     table = list(csv.DictReader(io.StringIO(render_csv(brief))))
     assert [r["good_id"] for r in table] == ["1", "2", "4"]
     assert table[2]["cheapest"] == "A·D" and table[2]["price_C"] == ""
+
+
+def test_unit_price_regular_price_and_ranking():
+    days = ["2026-09-25", "2026-10-09", "2026-10-23", "2026-11-06", PREV, NOW]
+    size = {"total_amount": 600.0, "total_unit": "G", "base_amount": 100.0, "base_unit": "G"}
+    rows = []
+    # 상품 7: A의 평소 가격 5,000원(세일 표기 Y인 4,000원은 빼고 셈), 이번에 4,000원
+    a_prices = [(5000, "N"), (4000, "Y"), (5000, "N"), (5000, None), (4500, "N"), (4000, None)]
+    for day, (price, sale) in zip(days, a_prices, strict=True):
+        prices = {"A": price, "B": 5200, "C": 5400}
+        for r in rows_for("7", day, prices, name="라면 큰", sale={"A": sale}):
+            rows.append(r | size)
+    # 같은 분류의 다른 상품 8: 300g, 1,950원 → 100g당 650원
+    for day in (PREV, NOW):
+        for r in rows_for("8", day, {"A": 2100, "B": 1950, "C": 2200}, name="라면 작은"):
+            rows.append(r | size | {"total_amount": 300.0})
+    brief = build_brief(rows, CHAINS)
+    big = next(c for c in brief.cards if c.good_id == "7")
+    assert big.unit_price == pytest.approx(4000 / 6)
+    assert big.unit_label == "100g당"
+    assert big.regular["A"] == 5000
+    assert big.below_regular == pytest.approx(0.2)
+
+    text = render_markdown(brief, "run 1", keywords=["라면 큰"])
+    assert "| 라면 큰 | A (확인됨) | 4,000원 | 100g당 667원 | 평소 5,000원보다 20% 낮음 |" in text
+    assert "### 라면 (100g당, 2개 중 2개)" in text
+    assert "| 1 | 라면 작은 | B | 1,950원 | 100g당 650원 |" in text
+    assert "| 2 | 라면 큰 | A | 4,000원 | 100g당 667원 |" in text

@@ -4,6 +4,7 @@ import csv
 import io
 
 from flowdeck.brief.cards import CONFIRMED_HIT_RATE, CURRENT_HIT_RATE, Brief, ProductCard
+from flowdeck.chamgagyeok.derive import REGULAR_WINDOW
 
 TOP = 20
 
@@ -27,19 +28,63 @@ def _matches(card: ProductCard, keywords: list[str], goods: list[str]) -> bool:
     return any(k in text for k in keywords)
 
 
+def _unit(c: ProductCard) -> str:
+    if c.unit_price is None or c.unit_label is None:
+        return "-"
+    return f"{c.unit_label} {c.unit_price:,.0f}원"
+
+
+def _regular(c: ProductCard) -> str:
+    regular, below = c.cheapest_regular, c.below_regular
+    if regular is None or below is None:
+        return "-"
+    if abs(below) < 0.005:
+        return "평소와 같음"
+    word = "낮음" if below > 0 else "높음"
+    return f"평소 {_won(regular)}보다 {abs(below):.0%} {word}"
+
+
 def _product_table(cards: list[ProductCard]) -> list[str]:
     lines = [
-        "| 상품 | 가장 싼 체인 | 가격 | 체인 가격 범위 | 나머지 체인 중앙값보다 |",
-        "|---|---|---|---|---|",
+        "| 상품 | 가장 싼 체인 | 가격 | 단위가격 | 그 체인 평소 가격과 비교 "
+        "| 체인 가격 범위 | 나머지 체인 중앙값보다 |",
+        "|---|---|---|---|---|---|---|",
     ]
     for c in cards:
         mark = "확인됨" if c.confirmed else "이번 조사"
         chains = _chains(c.confirmed or c.cheapest)
         sale = " (세일 표기)" if any(c.sale.get(x) == "Y" for x in c.cheapest) else ""
         lines.append(
-            f"| {c.name} | {chains} ({mark}) | {_won(c.low)}{sale} "
+            f"| {c.name} | {chains} ({mark}) | {_won(c.low)}{sale} | {_unit(c)} | {_regular(c)} "
             f"| {_won(c.low)} ~ {_won(c.high)} ({len(c.prices)}곳) | {_gap(c.gap)} |"
         )
+    return lines
+
+
+def _unit_ranking(brief: Brief, picked: list[ProductCard], top: int = 5) -> list[str]:
+    """관심 상품과 같은 분류·같은 기준량의 상품을 단위가격 순으로."""
+    groups = sorted({(c.category, c.unit_label) for c in picked if c.category and c.unit_label})
+    lines: list[str] = []
+    for category, label in groups:
+        same = sorted(
+            (
+                c
+                for c in brief.cards
+                if c.category == category and c.unit_label == label and c.unit_price is not None
+            ),
+            key=lambda c: c.unit_price,
+        )
+        if len(same) < 2:
+            continue
+        lines += [
+            "",
+            f"### {category} ({label}, {len(same)}개 중 {min(top, len(same))}개)",
+            "",
+            "| 순위 | 상품 | 가장 싼 체인 | 가격 | 단위가격 |",
+            "|---|---|---|---|---|",
+        ]
+        for i, c in enumerate(same[:top], 1):
+            lines.append(f"| {i} | {c.name} | {_chains(c.cheapest)} | {_won(c.low)} | {_unit(c)} |")
     return lines
 
 
@@ -65,6 +110,9 @@ def render_markdown(
         f"{CONFIRMED_HIT_RATE:.1%}가 그대로였다.",
         f"- **이번 조사**: 이번 조사에서만 가장 싼 체인. 같은 방식으로 "
         f"{CURRENT_HIT_RATE:.1%}가 그대로였다.",
+        "- **단위가격**: 참가격이 상품마다 정한 기준량(100g, 100ml, 1개 등)당 가격.",
+        f"- **평소 가격**: 그 체인의 최근 {REGULAR_WINDOW}번 조사에서 세일 표기가 아닌 가격 중 "
+        "가장 자주 나온 값. 세일인지 판정하지 않는다.",
         "- 가격 범위와 차이는 조사일의 관측값이다. 앞으로 어떻게 될지 말하지 않는다.",
         "",
         "## 체인별 가장 싼 상품 수",
@@ -82,6 +130,9 @@ def render_markdown(
         picked = [c for c in cards if _matches(c, keywords, goods)]
         lines += ["", f"## 관심 상품 ({len(picked)}개)", ""]
         lines += _product_table(picked) if picked else ["맞는 상품이 없다."]
+        ranking = _unit_ranking(brief, picked)
+        if ranking:
+            lines += ["", "## 관심 상품과 같은 분류의 단위가격 순위"] + ranking
 
     widest = sorted(confirmed, key=lambda c: c.gap, reverse=True)[:TOP]
     lines += ["", f"## 확인된 최저가 중 차이가 큰 상품 {len(widest)}개", ""]
@@ -119,7 +170,21 @@ def render_csv(brief: Brief) -> str:
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(
-        ["good_id", "name", "category", "cheapest", "confirmed", "low", "high", "gap", "changed"]
+        [
+            "good_id",
+            "name",
+            "category",
+            "cheapest",
+            "confirmed",
+            "low",
+            "high",
+            "gap",
+            "changed",
+            "unit_price",
+            "unit_label",
+            "regular",
+            "below_regular",
+        ]  # fmt: skip
         + [f"price_{c}" for c in brief.chains]
     )
     for c in brief.cards:
@@ -134,6 +199,10 @@ def render_csv(brief: Brief) -> str:
                 round(c.high),
                 round(c.gap, 4),
                 int(c.changed),
+                "" if c.unit_price is None else round(c.unit_price, 1),
+                c.unit_label or "",
+                "" if c.cheapest_regular is None else round(c.cheapest_regular),
+                "" if c.below_regular is None else round(c.below_regular, 4),
             ]
             + [round(c.prices[x]) if x in c.prices else "" for x in brief.chains]
         )
