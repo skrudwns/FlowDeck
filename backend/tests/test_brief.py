@@ -1,5 +1,6 @@
 import csv
 import io
+import math
 
 import pytest
 
@@ -115,3 +116,56 @@ def test_unit_price_regular_price_and_ranking():
     assert "### 라면 (100g당, 2개 중 2개)" in text
     assert "| 1 | 라면 작은 | B | 1,950원 | 100g당 650원 |" in text
     assert "| 2 | 라면 큰 | A | 4,000원 | 100g당 667원 |" in text
+
+
+def test_chain_positions():
+    from flowdeck.brief.cards import chain_positions
+
+    pos = chain_positions(
+        {
+            "1": {"A": 90, "B": 100, "C": 110},
+            "2": {"A": 200, "B": 200, "C": 220},
+            "3": {"A": 1, "B": 2},
+        },
+        CHAINS,
+    )
+    assert pos["A"] == pytest.approx((math.log(0.9) + 0) / 2)
+    assert pos["B"] == pytest.approx(0)
+    assert "D" not in pos  # 가격이 없는 체인
+
+
+def test_position_change_and_rises():
+    import flowdeck.brief.cards as cards_module
+
+    real = cards_module.RISE_CHAINS
+    cards_module.RISE_CHAINS = ("B",)
+    try:
+        days = [f"2026-0{m}-01" for m in range(1, 8)]  # 조사일 7개
+        rows = []
+        for i, day in enumerate(days):
+            # 처음엔 A가 시장과 같고, 마지막엔 10% 쌈. B는 마지막 조사에 1,000 → 1,100
+            a = 1000 if i < 6 else 900
+            b = 1100 if i == 6 else 1000
+            rows += rows_for("1", day, {"A": a, "B": b, "C": 1000})
+        brief = build_brief(rows, CHAINS)
+    finally:
+        cards_module.RISE_CHAINS = real
+    assert brief.position_base_date == days[0]
+    assert brief.lowest_chain == "A"
+    assert brief.position_change["A"] == pytest.approx(math.log(900 / 1000))
+    assert [(r.chain, r.before, r.now) for r in brief.rises] == [("B", 1000, 1100)]
+
+    text = render_markdown(brief, "x")
+    assert "## 체인 위치" in text
+    assert "| A | -10.0% | -10.5%p |" in text
+    assert "상품 전체로 가장 싼 체인은 **A**" in text
+    assert "**A**는 6번 전 조사보다 시장 대비 10.5%p 싸졌다" in text
+    assert "| 상품1 | B | 1,000원 | 1,100원 | 10% |" in text
+    assert "검증 초기다" in text
+
+
+def test_no_position_change_without_enough_dates():
+    brief = build_brief(sample(), CHAINS)
+    assert brief.position_base_date is None and brief.position_change == {}
+    text = render_markdown(brief, "x")
+    assert "| 체인 | 시장 중앙값 대비 |\n|---|---|" in text

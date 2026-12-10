@@ -2,8 +2,21 @@
 
 import csv
 import io
+import math
 
-from flowdeck.brief.cards import CONFIRMED_HIT_RATE, CURRENT_HIT_RATE, Brief, ProductCard
+from flowdeck.brief.cards import (
+    CONFIRMED_HIT_RATE,
+    CURRENT_HIT_RATE,
+    LOWEST_CHAIN_HIT_RATE,
+    POSITION_LOOKBACK,
+    POSITION_SHIFT,
+    POSITION_SHIFT_HIT_RATE,
+    RISE_CHAINS,
+    RISE_KEPT_HIT_RATE,
+    UNIT_LOWEST_HIT_RATE,
+    Brief,
+    ProductCard,
+)
 from flowdeck.brief.scoring import WARN_GAP, LiveRate
 from flowdeck.chamgagyeok.derive import REGULAR_WINDOW
 
@@ -81,11 +94,81 @@ def _unit_ranking(brief: Brief, picked: list[ProductCard], top: int = 5) -> list
             "",
             f"### {category} ({label}, {len(same)}개 중 {min(top, len(same))}개)",
             "",
+            f"1위는 지난 2년 자료로 되짚어 보면 2주 뒤에도 "
+            f"{UNIT_LOWEST_HIT_RATE:.1%}가 그대로였다.",
+            "",
             "| 순위 | 상품 | 가장 싼 체인 | 가격 | 단위가격 |",
             "|---|---|---|---|---|",
         ]
         for i, c in enumerate(same[:top], 1):
             lines.append(f"| {i} | {c.name} | {_chains(c.cheapest)} | {_won(c.low)} | {_unit(c)} |")
+    return lines
+
+
+def _pct(log_ratio: float) -> str:
+    value = math.exp(log_ratio) - 1
+    return "같음" if abs(value) < 0.0005 else f"{value:+.1%}"
+
+
+def _position_section(brief: Brief) -> list[str]:
+    """체인 위치: 시장 중앙값 대비 (AN-0009). 수치는 관측값, 최저가 체인과 큰 변화에만 적중률."""
+    if not brief.positions:
+        return []
+    base = brief.position_base_date
+    head = (
+        f"| 체인 | 시장 중앙값 대비 | {base} 조사보다 |" if base else "| 체인 | 시장 중앙값 대비 |"
+    )
+    lines = ["", "## 체인 위치", "", head, "|---|---|---|" if base else "|---|---|"]
+    moved = []
+    for chain, value in sorted(brief.positions.items(), key=lambda kv: kv[1]):
+        row = f"| {chain} | {_pct(value)} |"
+        if base:
+            delta = brief.position_change.get(chain)
+            if delta is None:
+                row += " - |"
+            else:
+                row += f" {delta * 100:+.1f}%p |"
+                if abs(delta) >= POSITION_SHIFT:
+                    moved.append((chain, delta))
+        lines.append(row)
+    lowest = brief.lowest_chain
+    lines += [
+        "",
+        f"- 상품 전체로 가장 싼 체인은 **{lowest}**. 지난 2년 자료로 되짚어 보면 2주 뒤에도 "
+        f"{LOWEST_CHAIN_HIT_RATE:.1%}가 그대로였다.",
+    ]
+    for chain, delta in moved:
+        word = "비싸졌다" if delta > 0 else "싸졌다"
+        lines.append(
+            f"- **{chain}**는 {POSITION_LOOKBACK}번 전 조사보다 시장 대비 {abs(delta) * 100:.1f}%p "
+            f"{word}. 이만큼 움직인 변화는 다음 조사에도 같은 방향이었던 비율이 "
+            f"{POSITION_SHIFT_HIT_RATE:.1%}였다."
+        )
+    lines.append(
+        "- 위치 수치 자체는 2주 사이 ±2%p 밖으로 나가는 일이 23%라 수치는 관측값으로만 본다."
+    )
+    return lines
+
+
+def _rise_section(brief: Brief) -> list[str]:
+    if not brief.rises:
+        return []
+    rises = sorted(brief.rises, key=lambda r: r.change, reverse=True)
+    lines = [
+        "",
+        f"## {'·'.join(RISE_CHAINS)}에서 5% 이상 오른 상품 ({len(rises)}개 중 "
+        f"{min(len(rises), TOP)}개)",
+        "",
+        f"다음 조사에도 인상이 유지된 비율 {RISE_KEPT_HIT_RATE:.1%}. "
+        "검증 초기다(조사일 한 쌍, AN-0009).",
+        "",
+        "| 상품 | 체인 | 이전 | 이번 | 오름 |",
+        "|---|---|---|---|---|",
+    ]
+    for r in rises[:TOP]:
+        lines.append(
+            f"| {r.card.name} | {r.chain} | {_won(r.before)} | {_won(r.now)} | {r.change:.0%} |"
+        )
     return lines
 
 
@@ -159,6 +242,7 @@ def render_markdown(
         lines.append(f"| {chain} | {a} | {b} |")
     lines.append("")
     lines.append("공동 1위는 체인마다 하나씩 센다.")
+    lines += _position_section(brief)
 
     if keywords or goods:
         picked = [c for c in cards if _matches(c, keywords, goods)]
@@ -185,12 +269,14 @@ def render_markdown(
             f"| {c.name} | {_chains(c.previous_cheapest)} | {_chains(c.cheapest)} | {_won(c.low)} |"
         )
 
+    lines += _rise_section(brief)
+
     lines += [
         "",
         "## 이 브리프가 말하지 않는 것",
         "",
-        "- 일시 할인인지, 가격 인상이 이어질지, 품목 물가가 오를지는 적지 않는다. "
-        "지난 2년 자료로 검증했을 때 미리 정한 기준에 못 미쳤다.",
+        "- 일시 할인인지, 평소 가격으로 돌아올지, 위 두 체인 밖의 인상이 이어질지, 품목 물가가 "
+        "오를지는 적지 않는다. 지난 2년 자료로 검증했을 때 미리 정한 기준에 못 미쳤다.",
         "- 다른 체인보다 크게 싼 가격은 대부분 그 체인의 평소 가격이었다.",
         "- 조사가 대체로 2주 간격이라 그 사이의 짧은 할인은 보이지 않는다.",
         "",
