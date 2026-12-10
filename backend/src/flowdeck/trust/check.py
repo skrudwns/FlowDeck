@@ -20,12 +20,22 @@ _RANGE = re.compile(r"^(-?\d+(?:\.\d+)?)~(-?\d+(?:\.\d+)?)%$")
 
 
 def parse_pct(text: str) -> float | None:
-    m = _PCT.match(text.strip())
+    """ "70%" → 0.7. "70%, 30건 이상"처럼 뒤에 조건이 붙으면 앞의 비율만 읽는다."""
+    m = _PCT.match(text.split(",")[0].strip())
     return float(m.group(1)) / 100 if m else None
 
 
 def parse_range(text: str) -> tuple[float, float] | None:
     m = _RANGE.match(text.strip())
+    return (float(m.group(1)) / 100, float(m.group(2)) / 100) if m else None
+
+
+_PP_RANGE = re.compile(r"^([+-]?\d+(?:\.\d+)?)~([+-]?\d+(?:\.\d+)?)%p$")
+
+
+def parse_pp_range(text: str) -> tuple[float, float] | None:
+    """차이 구간 "+6.3~+9.6%p" → (0.063, 0.096)."""
+    m = _PP_RANGE.match(text.strip().replace("−", "-"))
     return (float(m.group(1)) / 100, float(m.group(2)) / 100) if m else None
 
 

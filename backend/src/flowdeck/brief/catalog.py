@@ -188,8 +188,9 @@ CATALOG: dict[str, Insight] = {
             key="regular_compare", name="그 체인 평소 가격과 비교", kind="observation",
             answers=("sourcing", "watch"), requires="최근 6번 조사 중 세일 아닌 가격 3번 이상",
             source="ADR-0019",
-            question="지금 가격이 그 체인의 평소 가격보다 싼가 비싼가",
-            rule="최근 6번 조사(대개 12주) 중 세일 아닌 가격의 중앙값을 평소 가격으로 보고 비교",
+            question="지금 가장 싼 가격이 그 체인의 평소 가격보다 싼가 비싼가",
+            rule="최근 6번 조사(대개 12주) 중 세일 표기가 아닌 가격에서 가장 자주 나온 값"
+            "(같으면 최근 값, 3번 이상 있어야)을 평소 가격으로 보고 비교",
             period="브리프 조사일과 그 앞 6번 조사",
             limits=(
                 "12주보다 긴 가격 변화(인상)가 있으면 몇 주 동안 이전 가격과 섞인다",
@@ -209,8 +210,8 @@ CATALOG: dict[str, Insight] = {
             key="chain_position", name="체인 위치(시장 중앙값 대비)", kind="observation",
             answers=("sourcing",), requires="체인 3곳 이상 가격이 있는 상품", source="AN-0009",
             question="이 체인은 시장보다 얼마나 비싼가 싼가",
-            rule="체인 3곳 이상 가격이 있는 상품에서"
-            " 체인 가격과 시장 중앙값의 차이를 모은 위치 지수",
+            rule="체인 3곳 이상 가격이 있는 상품마다 (체인 가격 ÷ 체인 간 중앙값)의"
+            " 로그를 내 평균한 위치 지수",
             period="브리프의 조사일",
             limits=(
                 "2주 사이에 ±2%p 밖으로 나가는 일이 23%라 수치를 약속하지 않는다(AN-0009 D2)",

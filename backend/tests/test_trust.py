@@ -146,3 +146,19 @@ def test_cards_render_without_forbidden_words(real):
     confirmed = render_card(CATALOG["confirmed"], notes)
     assert "10번 중 8~9번" in confirmed and "사전 등록" in confirmed
     assert "관측 사실로만" in render_card(CATALOG["lowest_chain"], notes)
+
+
+def test_grade_reasons(real):
+    from flowdeck.trust.card import grade_reason
+    from flowdeck.trust.ledger import signals_by_id
+
+    _, notes = real
+    by_id = signals_by_id(notes)
+
+    def reason(key):
+        return grade_reason(CATALOG[key], by_id[CATALOG[key].signal][0])
+
+    assert reason("confirmed").startswith("검증됨: 구간 하한 83.1% ≥ 기준 70%")
+    assert reason("position_shift") == "근거 약함: 구간 하한 61.1%가 기준 70%보다 낮다"
+    assert "10개 미만" in reason("rise_kept")
+    assert reason("lowest_chain").startswith("단순 규칙(93.2%)보다 낫지 않다")
