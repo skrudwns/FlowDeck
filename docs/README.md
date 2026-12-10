@@ -41,7 +41,7 @@
 - [ADR-0018](adr/0018-price-observations.md) 참가격 관측 테이블: 통과한 실행을 중복 없는 시계열로, 2년치 이력 채워 넣기
 - [ADR-0019](adr/0019-unit-and-regular-price.md) 단위가격(참가격 기준량당)과 평소 가격(최근 6번 조사의 세일 아닌 최빈값), 브리프에 넣기
 - [ADR-0020](adr/0020-brief-live-scoring.md) 브리프 카드를 남기고 다음 조사일로 채점, 실제 적중률을 브리프에 보이기
-- [ADR-0021](adr/0021-purpose-driven-insights.md) 목적에 맞는 인사이트를 신뢰도와 함께 내주는 구조 (제안)
+- [ADR-0021](adr/0021-purpose-driven-insights.md) 목적에 맞는 인사이트를 신뢰도와 함께 내주는 구조 (1단계 구현)
 
 ## 트러블슈팅
 

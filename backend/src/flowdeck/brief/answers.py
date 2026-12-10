@@ -1,0 +1,138 @@
+"""브리프 → 답 항목 (ADR-0021 1단계).
+
+답 항목은 "무엇에 답하는가(질문 틀) / 무엇에 대해(대상) / 값 / 얼마나 믿을 수 있나(종류, 등급,
+근거)"를 한 줄로 가진다. 종류와 근거는 인사이트 목록(catalog.py)에서만 온다. 렌더러, 맞춤 브리프,
+질문 API가 이것을 읽는다.
+"""
+
+import json
+from collections import defaultdict
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from flowdeck.brief.cards import MIN_CHAINS, POSITION_SHIFT, RISE, Brief
+from flowdeck.brief.catalog import CATALOG, PURPOSES
+
+
+@dataclass(frozen=True)
+class AnswerItem:
+    purpose: str
+    insight: str
+    # 무엇에 대해: {"good_id": ..., "name": ...} / {"chain": ...} / {"category": ..., "unit": ...}
+    target: dict[str, Any]
+    value: dict[str, Any]
+    date: str
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        info = CATALOG[self.insight]  # 목록에 없는 인사이트는 만들 수 없다
+        if self.purpose not in info.answers:
+            raise ValueError(f"{self.insight}는 {self.purpose}에 답하지 않음")
+
+    @property
+    def kind(self) -> str:
+        return CATALOG[self.insight].label
+
+    @property
+    def grade(self) -> str | None:
+        info = CATALOG[self.insight]
+        return None if info.kind == "observation" or info.observation_only else info.grade
+
+    @property
+    def evidence(self) -> str:
+        return CATALOG[self.insight].evidence()
+
+    def to_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data.pop("extra")
+        data.update(
+            purpose_name=PURPOSES[self.purpose],
+            insight_name=CATALOG[self.insight].name,
+            kind=self.kind,
+            grade=self.grade,
+            evidence=self.evidence,
+            **self.extra,
+        )
+        return data
+
+
+def _good(card) -> dict[str, Any]:
+    return {"good_id": card.good_id, "name": card.name, "category": card.category}
+
+
+def brief_answers(brief: Brief) -> list[AnswerItem]:
+    """브리프 한 부를 답 항목으로. 브리프에 보이는 값과 같은 값만 담는다."""
+    items: list[AnswerItem] = []
+    day = brief.date
+    # 브리프가 인상 카드로 고른 (상품, 체인). 나머지 5% 이상 인상은 관측으로만 남긴다
+    kept = {(r.card.good_id, r.chain) for r in brief.rises}
+
+    def add(purpose, insight, target, value, **extra):
+        items.append(AnswerItem(purpose, insight, target, value, day, extra))
+
+    for card in brief.cards:
+        good = _good(card)
+        insight = "confirmed" if card.confirmed else "current"
+        add(
+            "sourcing", insight, good,
+            {
+                "chains": list(card.confirmed or card.cheapest),
+                "price": card.low,
+                "sale": any(card.sale.get(c) == "Y" for c in card.cheapest),
+            },
+        )  # fmt: skip
+        add(
+            "sourcing", "chain_prices", good,
+            {"low": card.low, "high": card.high, "chains": len(card.prices),
+             "gap": round(card.gap, 4), "prices": card.prices},
+        )  # fmt: skip
+        if card.cheapest_regular is not None:
+            add(
+                "sourcing", "regular_compare", good,
+                {"regular": card.cheapest_regular, "below": round(card.below_regular, 4)},
+            )  # fmt: skip
+        if card.unit_price is not None:
+            add(
+                "substitute", "unit_price", good,
+                {"unit_price": round(card.unit_price, 2), "unit": card.unit_label},
+            )  # fmt: skip
+        for chain, now in card.prices.items():
+            before = card.previous.get(chain)
+            if before is None or now < (1 + RISE) * before:
+                continue
+            insight = "rise_kept" if (card.good_id, chain) in kept else "price_change"
+            add(
+                "watch", insight, {**good, "chain": chain},
+                {"before": before, "now": now, "change": round(now / before - 1, 4)},
+            )  # fmt: skip
+
+    groups = defaultdict(list)
+    for card in brief.cards:
+        if card.category and card.unit_label and card.unit_price is not None:
+            groups[(card.category, card.unit_label)].append(card)
+    for (category, unit), cards in sorted(groups.items()):
+        if len(cards) < MIN_CHAINS:
+            continue
+        best = min(c.unit_price for c in cards)
+        winners = [c for c in cards if c.unit_price == best]
+        add(
+            "substitute", "unit_lowest", {"category": category, "unit": unit},
+            {"goods": [_good(c) for c in winners], "unit_price": round(best, 2),
+             "of": len(cards)},
+        )  # fmt: skip
+
+    for chain, value in brief.positions.items():
+        add("sourcing", "chain_position", {"chain": chain}, {"log_ratio": round(value, 4)})
+    if brief.lowest_chain:
+        add("sourcing", "lowest_chain", {"chain": brief.lowest_chain}, {})
+    for chain, delta in brief.position_change.items():
+        if abs(delta) >= POSITION_SHIFT:
+            add(
+                "sourcing", "position_shift", {"chain": chain},
+                {"change": round(delta, 4), "base_date": brief.position_base_date},
+            )  # fmt: skip
+    return items
+
+
+def answers_json(items: list[AnswerItem]) -> str:
+    return json.dumps([i.to_dict() for i in items], ensure_ascii=False, indent=1)
