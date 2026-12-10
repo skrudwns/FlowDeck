@@ -69,6 +69,7 @@
 - [AN-0010](analysis/0010-baselines-and-intervals.md) 브리프 카드 기준선·구간 재평가: 최저가 체인 2종·분류별 단위가격 최저는 검증됨, 전체 최저가 체인은 단순 규칙보다 낫지 않음
 - [AN-0011](analysis/0011-price-hike-pass-through.md) 제조사 인상 발표의 소매가 반영: 아직 안 올린 체인도 6주 안에 71% 인상(발표 없는 상품 30%), 구간이 넓어 근거 약함
 - [AN-0012](analysis/0012-chain-and-maker-spread.md) 한 체인이 먼저 올리면, 한 제조사 상품이 여럿 오르면 나머지도 따라 오르나 (둘 다 탈락)
+- [AN-0013](analysis/0013-cost-pressure-to-cpi.md) 원자재 원화 가격이 크게 오르면 그 품목 물가가 몇 달 뒤 더 오르나 (규칙 초안)
 
 ## 포트폴리오
 
