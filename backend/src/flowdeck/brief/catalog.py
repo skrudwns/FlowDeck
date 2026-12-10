@@ -120,7 +120,7 @@ class Insight:
 
 
 # 카드 목록 판. 적중률·규칙을 바꾸면 올린다. 내보낸 카드마다 남긴다 (ADR-0025 5절)
-CATALOG_VERSION = "2026-12-12"
+CATALOG_VERSION = "2026-12-11"
 
 CATALOG: dict[str, Insight] = {
     i.key: i
