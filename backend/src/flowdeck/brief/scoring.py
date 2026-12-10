@@ -23,6 +23,8 @@ SEP = "·"
 # 실제 적중률이 백테스트보다 이만큼 낮고 판정이 이만큼 쌓이면 브리프에 경고를 붙인다
 WARN_GAP = 0.10
 WARN_MIN_JUDGED = 100
+# 실제로 채점하는 카드 종류
+SCORED_KINDS = ("confirmed", "current")
 
 
 def record_claims(session: Session, brief: Brief) -> int:
@@ -131,4 +133,4 @@ def live_rates(session: Session) -> list[LiveRate]:
         .group_by(BriefClaim.kind)
     ).all()
     found = {kind: LiveRate(kind, briefs, judged, hits) for kind, briefs, judged, hits in rows}
-    return [found.get(k, LiveRate(k, 0, 0, 0)) for k in ("confirmed", "current")]
+    return [found.get(k, LiveRate(k, 0, 0, 0)) for k in SCORED_KINDS]

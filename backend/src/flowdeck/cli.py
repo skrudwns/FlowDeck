@@ -143,9 +143,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     openapi.add_argument("out", type=Path)
 
+    trust = commands.add_parser(
+        "trust", help="신뢰도: 사전 등록 대장, 근거 카드, 확인 (ADR-0025)"
+    ).add_subparsers(dest="action", required=True)
+    trust_ledger = trust.add_parser("ledger", help="분석 노트와 git 이력으로 대장 만들기")
+    trust_ledger.add_argument("--write", action="store_true", help="docs/analysis/LEDGER.md에 쓰기")
+    trust.add_parser("check", help="카드 목록 숫자가 사전 등록된 분석과 맞는지 확인")
+    trust_card = trust.add_parser("card", help="인사이트 근거 카드 보기")
+    trust_card.add_argument("key", help="카드 목록 키 (예: confirmed)")
+    trust_card.add_argument("--live", action="store_true", help="DB의 실제 적중률을 같이 보인다")
+
     args = parser.parse_args(argv)
     if args.command == "openapi":
         return _openapi(args.out)
+    if args.command == "trust" and not getattr(args, "live", False):
+        return _trust(args, None)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     session_factory = make_session_factory(make_engine())
 
@@ -176,6 +188,8 @@ def main(argv: list[str] | None = None) -> int:
             client.close()
     if args.command == "chamgagyeok":
         return _chamgagyeok(session_factory, args)
+    if args.command == "trust":
+        return _trust(args, session_factory)
     if args.command == "brief":
         return _brief(
             session_factory,
@@ -399,6 +413,40 @@ def _brief(
         items = brief_answers(brief)
         answers_path.write_text(answers_json(items), encoding="utf-8")
         print(f"저장: {answers_path} (답 항목 {len(items)}개)")
+    return 0
+
+
+def _trust(args, session_factory) -> int:
+    from flowdeck.brief.catalog import CATALOG
+    from flowdeck.trust.card import render_card
+    from flowdeck.trust.check import check
+    from flowdeck.trust.ledger import LEDGER_PATH, find_root, load_ledger, render
+
+    root = find_root()
+    if args.action == "ledger":
+        text = render(load_ledger(root))
+        if args.write:
+            (root / LEDGER_PATH).write_text(text)
+            print(f"{LEDGER_PATH} 갱신")
+        else:
+            print(text)
+        return 0
+    if args.action == "check":
+        problems = check(root)
+        for problem in problems:
+            print(f"- {problem}")
+        print("문제 없음" if not problems else f"문제 {len(problems)}개")
+        return 1 if problems else 0
+    if args.key not in CATALOG:
+        print(f"모르는 카드: {args.key}. 있는 것: {', '.join(CATALOG)}")
+        return 2
+    live = None
+    if session_factory is not None:
+        from flowdeck.brief.scoring import live_rates
+
+        with session_factory() as session:
+            live = next((r for r in live_rates(session) if r.kind == args.key), None)
+    print(render_card(CATALOG[args.key], load_ledger(root), live))
     return 0
 
 
