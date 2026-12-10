@@ -17,6 +17,11 @@ from flowdeck.trust.check import parse_pct, parse_pp_range
 from flowdeck.trust.ledger import FDR_Q, GRADES, Note, Signal, fdr, signals_by_id, totals
 
 FORBIDDEN = ("확실", "반드시", "보장", "틀림없", "무조건")
+# 블라인드 적중률이 말하는 숫자보다 높게 나온 까닭으로 본 것 (AN-0015 사후 분석, 등급에 쓰지 않음)
+BLIND_NOTE = (
+    "그 기간은 다음 조사가 1주 뒤인 때가 절반이라 맞히기 쉬웠다."
+    " 지금처럼 2주 뒤만 보면 지금 숫자에 가깝다(사후 분석)"
+)
 
 
 def _pct(x: float) -> str:
@@ -93,6 +98,11 @@ def _prediction_rows(
     if signal.diff != "-":
         better += f" (차이 구간 {signal.diff})"
     rows.append(_row("무엇보다 나은가", better))
+    if insight.blind_rate is not None:
+        blind = insight.blind_text()
+        if insight.blind_outside:
+            blind += f". {BLIND_NOTE}"
+        rows.append(_row("처음 보는 기간에서는", blind))
     rows.append(_row("몇 번 쟀나", f"판정 {insight.judged:,}건, 조사일 {insight.dates}개"))
     rows.append(_row("등급 이유", grade_reason(insight, signal)))
     registered = (

@@ -37,3 +37,18 @@ def test_tie_condition_is_stated():
             assert insight.tie_share is not None, insight.key
             assert insight.strict_rate < insight.rate
             assert insight.strict_baseline < insight.baseline
+
+
+def test_blind_holdout_is_stated():
+    # 처음 보는 기간의 적중률을 근거에 적는다. 말하는 숫자가 그 구간 밖이면 구간과 방향도 (AN-0015)
+    inside = CATALOG["confirmed"].evidence()
+    assert "규칙을 정할 때 보지 않은 2021-01 ~ 2024-10 자료" in inside
+    assert inside.endswith("85.1%가 맞았다")
+    outside = CATALOG["current"].evidence()
+    assert "79.7%(95% 구간 78.0%~81.2%)로 앞의 적중률보다 높았다" in outside
+    for insight in CATALOG.values():
+        if insight.blind_rate is None:
+            continue
+        assert insight.blind_low <= insight.blind_rate <= insight.blind_high, insight.key
+        if not insight.blind_outside:
+            assert insight.blind_low <= insight.rate <= insight.blind_high, insight.key
