@@ -3,7 +3,6 @@ from datetime import date
 import httpx
 import pytest
 
-from flowdeck.chamgagyeok import client as client_module
 from flowdeck.chamgagyeok.client import ChamgagyeokClient, parse_rows
 from flowdeck.chamgagyeok.records import STORES, chamgagyeok_source, recent_survey_dates
 from flowdeck.records.runner import collect_once
@@ -85,8 +84,9 @@ def test_http_error_fails_run():
     assert "HTTP 500" in outcome.error_message
 
 
-def test_call_cap(monkeypatch):
-    monkeypatch.setattr(client_module, "MAX_CALLS", 2)
-    client = make_client()
+def test_call_cap():
+    client = ChamgagyeokClient(
+        "key", delay_seconds=0, transport=httpx.MockTransport(handler), max_calls=2
+    )
     with pytest.raises(FetchError, match="상한"):
         recent_survey_dates(client, date(2026, 12, 9), count=2)

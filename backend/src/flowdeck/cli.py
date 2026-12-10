@@ -10,6 +10,9 @@ uv run flowdeck records show --job mockshop-list
 uv run flowdeck records accept 42   # 격리된 실행을 받아들이고 건수 기준을 새로 잡기
 uv run flowdeck records collect --job chamgagyeok-prices   # 새 조사일이 없으면 건너뜀
 uv run flowdeck brief --out brief.md --csv brief.csv --keyword 라면 우유
+uv run flowdeck chamgagyeok backfill --since 2024-11-01   # 이력 한 번 채워 넣기 (ADR-0018)
+uv run flowdeck chamgagyeok sync     # 통과한 실행을 관측 테이블로 다시 옮기기
+uv run flowdeck chamgagyeok status
 uv run flowdeck plan --trigger schedule --github-output "$GITHUB_OUTPUT"
 uv run flowdeck openapi ../web/openapi.json
 """
@@ -21,10 +24,11 @@ import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from flowdeck.brief.cards import build_brief
 from flowdeck.brief.render import render_csv, render_markdown
+from flowdeck.chamgagyeok import observations
 from flowdeck.chamgagyeok.client import ChamgagyeokClient
 from flowdeck.chamgagyeok.records import CHAINS as CHAMGAGYEOK_CHAINS
 from flowdeck.chamgagyeok.records import JOB as CHAMGAGYEOK
@@ -42,7 +46,7 @@ from flowdeck.mockshop.client import DEFAULT_BASE_URL as DEFAULT_MOCKSHOP_URL
 from flowdeck.mockshop.client import MockShopClient
 from flowdeck.mockshop.records import JOB as MOCKSHOP_LIST
 from flowdeck.mockshop.records import mockshop_list_source
-from flowdeck.models import Product, Record, RecordRun
+from flowdeck.models import Product, RecordRun
 from flowdeck.monitor import evaluate_run, send_ping, send_signal
 from flowdeck.records.alerts import decide
 from flowdeck.records.review import accept_run
@@ -89,6 +93,18 @@ def main(argv: list[str] | None = None) -> int:
         "accept", help="격리된 실행을 확인하고 받아들이기. 그 실행부터 건수 기준을 새로 잡는다"
     )
     records_accept.add_argument("run_id", type=int)
+
+    cg = commands.add_parser(
+        "chamgagyeok", help="참가격 관측 테이블: 이력 채워 넣기, 다시 옮기기 (ADR-0018)"
+    ).add_subparsers(dest="action", required=True)
+    cg_backfill = cg.add_parser("backfill", help="관측 테이블에 없는 과거 조사일 채워 넣기")
+    cg_backfill.add_argument("--since", type=date.fromisoformat, required=True)
+    cg_backfill.add_argument("--until", type=date.fromisoformat, default=None)
+    cg_backfill.add_argument(
+        "--max-calls", type=int, default=1500, help="이번 실행 요청 상한 (하루 한도 2,000건)"
+    )
+    cg.add_parser("sync", help="통과한 참가격 실행을 관측 테이블로 다시 옮기기")
+    cg.add_parser("status", help="관측 테이블 요약")
 
     brief = commands.add_parser(
         "brief", help="참가격 마지막 통과 실행으로 생필품 가격 브리프 만들기 (AN-0008)"
@@ -147,6 +163,8 @@ def main(argv: list[str] | None = None) -> int:
             return _records_collect(session_factory, mockshop_list_source(client), args.trigger)
         finally:
             client.close()
+    if args.command == "chamgagyeok":
+        return _chamgagyeok(session_factory, args)
     if args.command == "brief":
         return _brief(session_factory, args.out, args.csv, args.keyword, args.good)
     if args.action == "add":
@@ -262,17 +280,9 @@ def _records_accept(session_factory, run_id: int) -> int:
             print(e, file=sys.stderr)
             return 1
         print(f"run {run.id} {run.job}: 받아들임. {run.record_count}건부터 건수 기준을 새로 잡는다")
+        if run.job == CHAMGAGYEOK:
+            print(f"관측 테이블로 옮김: {observations.sync_run(session, run)}건")
     return 0
-
-
-def _latest_survey_date(session, job: str) -> str | None:
-    """마지막 통과 실행에 들어 있는 가장 최근 조사일 (YYYY-MM-DD)."""
-    run = latest_passed_run(session, job)
-    if run is None:
-        return None
-    return session.scalar(
-        select(func.max(Record.data["date"].astext)).where(Record.run_id == run.id)
-    )
 
 
 def _chamgagyeok_collect(session_factory, trigger: str) -> int:
@@ -286,26 +296,66 @@ def _chamgagyeok_collect(session_factory, trigger: str) -> int:
         latest = recent_survey_dates(client, date.today(), count=1)[0]
         latest = f"{latest[:4]}-{latest[4:6]}-{latest[6:]}"
         with session_factory() as session:
-            stored = _latest_survey_date(session, CHAMGAGYEOK)
-        if stored == latest:
+            stored = observations.latest_date(session)
+        if stored is not None and stored.isoformat() == latest:
             print(f"{CHAMGAGYEOK}: 새 조사일 없음 (마지막 {latest}). 건너뜀")
             return 0
-        return _records_collect(session_factory, chamgagyeok_source(client), trigger)
+        code = _records_collect(session_factory, chamgagyeok_source(client), trigger)
+        with session_factory() as session:
+            run = session.scalars(
+                select(RecordRun).where(RecordRun.job == CHAMGAGYEOK).order_by(RecordRun.id.desc())
+            ).first()
+            if run is not None:
+                print(f"관측 테이블로 옮김: {observations.sync_run(session, run)}건")
+        return code
     finally:
         print(f"참가격 API 요청 {client.calls}건")
         client.close()
+
+
+def _chamgagyeok(session_factory, args) -> int:
+    if args.action == "status":
+        with session_factory() as session:
+            print(observations.summary(session))
+        return 0
+    if args.action == "sync":
+        with session_factory() as session:
+            print(f"옮김: {observations.sync_all(session)}건")
+            print(observations.summary(session))
+        return 0
+    secret = get_settings().data_go_kr_key
+    if secret is None:
+        print("DATA_GO_KR_KEY가 없음", file=sys.stderr)
+        return 1
+    client = ChamgagyeokClient(secret.get_secret_value(), max_calls=args.max_calls)
+    try:
+        with session_factory() as session:
+            r = observations.backfill(session, client, args.since, args.until or date.today())
+            print(
+                f"조사일 {len(r.found)}개 찾음: 새로 넣음 {len(r.written)}개 "
+                f"({sum(r.written.values()):,}건), 이미 있음 {len(r.skipped)}개, "
+                f"점검에 걸려 뺌 {len(r.rejected)}개"
+            )
+            for day, reason in r.rejected.items():
+                print(f"- {day} 뺌: {reason}")
+            if r.stopped:
+                print(f"멈춤: {r.stopped}. 다시 돌리면 이어서 한다")
+            print(observations.summary(session))
+    finally:
+        print(f"참가격 API 요청 {client.calls}건")
+        client.close()
+    return 1 if r.stopped else 0
 
 
 def _brief(
     session_factory, out: Path, csv_path: Path | None, keywords: list[str], goods: list[str]
 ) -> int:
     with session_factory() as session:
-        run = latest_passed_run(session, CHAMGAGYEOK)
-        if run is None:
-            print(f"{CHAMGAGYEOK}: 통과한 실행이 없음", file=sys.stderr)
+        rows = observations.recent_rows(session)
+        if not rows:
+            print("관측 테이블이 비어 있음", file=sys.stderr)
             return 1
-        rows = [r.data for r in run.records]
-        label = f"run {run.id} ({run.started_at.astimezone(KST):%Y-%m-%d} 수집, 점검 통과)"
+        label = f"관측 테이블 ({observations.summary(session)})"
     brief = build_brief(rows, CHAMGAGYEOK_CHAINS)
     out.write_text(render_markdown(brief, label, keywords, goods), encoding="utf-8")
     print(f"저장: {out} (상품 {len(brief.cards)}개, 조사일 {brief.date})")

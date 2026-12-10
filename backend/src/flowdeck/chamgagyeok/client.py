@@ -8,7 +8,8 @@ import httpx
 from flowdeck.records.source import FetchError
 
 BASE_URL = "https://apis.data.go.kr/B551919/ProductPriceInfoService"
-# 한 번 실행에서 보내는 요청 상한. 하루 한도 2,000건보다 훨씬 작게 둔다
+# 한 번 실행에서 보내는 요청 상한. 하루 한도 2,000건보다 훨씬 작게 둔다.
+# 이력을 처음 채워 넣을 때(backfill)만 더 크게 준다
 MAX_CALLS = 200
 
 
@@ -33,15 +34,17 @@ class ChamgagyeokClient:
         service_key: str,
         delay_seconds: float = 0.2,
         transport: httpx.BaseTransport | None = None,
+        max_calls: int = MAX_CALLS,
     ) -> None:
         self._key = service_key
         self._delay = delay_seconds
         self._http = httpx.Client(timeout=60, transport=transport)
         self.calls = 0
+        self.max_calls = max_calls
 
     def rows(self, endpoint: str, **params: str) -> list[dict[str, str]]:
-        if self.calls >= MAX_CALLS:
-            raise FetchError(f"한 번 실행의 요청 상한 {MAX_CALLS}건에 닿음")
+        if self.calls >= self.max_calls:
+            raise FetchError(f"한 번 실행의 요청 상한 {self.max_calls}건에 닿음")
         if self.calls:
             time.sleep(self._delay)
         self.calls += 1
