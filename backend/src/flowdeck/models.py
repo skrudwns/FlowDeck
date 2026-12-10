@@ -1,4 +1,4 @@
-"""수집 데이터와 제어 테이블. 구조와 이유는 docs/adr/0005, 0010, 0011, 0015, 0018."""
+"""수집 데이터와 제어 테이블. 구조와 이유는 docs/adr/0005, 0010, 0011, 0015, 0018, 0020."""
 
 from datetime import date, datetime
 
@@ -264,3 +264,27 @@ class PriceProduct(Base):
     base_amount: Mapped[float | None] = mapped_column(Float)
     base_unit: Mapped[str | None] = mapped_column(String(10))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class BriefClaim(Base):
+    """브리프가 내보낸 카드 하나. 다음 조사일이 들어오면 맞았는지 채점한다 (ADR-0020).
+
+    같은 조사일 브리프를 여러 번 만들어도 카드는 한 번만 남는다.
+    """
+
+    __tablename__ = "brief_claims"
+    __table_args__ = (UniqueConstraint("survey_date", "good_id", "kind"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    # 브리프의 조사일
+    survey_date: Mapped[date] = mapped_column(Date, index=True)
+    good_id: Mapped[str] = mapped_column(String(20))
+    # confirmed (두 조사 연속 최저가) / current (이번 조사 최저가)
+    kind: Mapped[str] = mapped_column(String(20))
+    # 이름 붙인 체인들, "·"로 잇는다
+    chains: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # 채점에 쓴 다음 조사일. None이면 아직 채점 전
+    scored_date: Mapped[date | None] = mapped_column(Date)
+    # True/False. 채점했지만 판정할 수 없으면(체인 가격이 빠짐) None
+    hit: Mapped[bool | None] = mapped_column(Boolean)
