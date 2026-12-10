@@ -12,7 +12,9 @@
 import math
 
 from flowdeck.brief.catalog import DATA_SOURCES, PURPOSES, Insight
-from flowdeck.brief.scoring import SCORED_KINDS, LiveRate
+from flowdeck.brief.scoring import SCORED_KINDS
+from flowdeck.brief.track_record import DOWNGRADED, LiveRecord
+from flowdeck.brief.track_record import MIN_DATES as LIVE_MIN_DATES
 from flowdeck.trust.check import parse_pct, parse_pp_range
 from flowdeck.trust.ledger import FDR_Q, GRADES, Note, Signal, fdr, signals_by_id, totals
 
@@ -38,7 +40,13 @@ def _row(name: str, value: str) -> str:
     return f"| {name} | {value} |"
 
 
-def render_card(insight: Insight, notes: list[Note], live: LiveRate | None = None) -> str:
+def render_card(
+    insight: Insight,
+    notes: list[Note],
+    live: LiveRecord | None = None,
+    history: list | None = None,
+) -> str:
+    """history: 그 인사이트의 바뀐 기록(InsightChange). None이면 DB를 보지 않은 카드."""
     purposes = ", ".join(PURPOSES[p] for p in insight.answers)
     lines = [
         f"# 근거 카드: {insight.name}",
@@ -55,13 +63,14 @@ def render_card(insight: Insight, notes: list[Note], live: LiveRate | None = Non
     else:
         lines.append(_row("얼마나 맞았나", "관측값이다. 앞으로 어떻게 될지 말하지 않는다"))
     lines.append(_row("자료", "; ".join(DATA_SOURCES[k] for k in insight.data)))
+    lines.append(_row("바뀐 기록", _history_text(history)))
     lines += ["", "## 언제 틀리나", ""]
     lines += [f"- {limit}" for limit in insight.limits]
     lines += ["", f"출처: {insight.source}", ""]
     return "\n".join(lines)
 
 
-def _prediction_rows(insight: Insight, notes: list[Note], live: LiveRate | None) -> list[str]:
+def _prediction_rows(insight: Insight, notes: list[Note], live: LiveRecord | None) -> list[str]:
     rows = []
     signal, note = signals_by_id(notes)[insight.signal]
     if insight.low is not None:
@@ -136,7 +145,7 @@ def grade_reason(insight: Insight, signal: Signal) -> str:
     return "근거 약함: " + "; ".join(reasons or ["점추정만 기준을 넘었다"])
 
 
-def _live_text(key: str, live: LiveRate | None) -> str:
+def _live_text(key: str, live: LiveRecord | None) -> str:
     if key not in SCORED_KINDS:
         return "아직 채점하지 않는다. 내보낸 카드의 채점(ADR-0020)은 최저가 체인 카드만 한다"
     if live is None:
@@ -147,6 +156,31 @@ def _live_text(key: str, live: LiveRate | None) -> str:
         f"채점한 브리프 {live.briefs}개, 판정 {live.judged:,}건 중 {live.hits:,}건 맞음"
         f"({_pct(live.rate)})"
     )
-    if live.warning:
-        text += ". 되짚어 본 적중률보다 크게 낮다(주의)"
+    if live.interval is not None:
+        lo, hi = live.interval
+        text += f", 95% 구간 {_pct(lo)}~{_pct(hi)}"
+    else:
+        text += f". 조사일 {LIVE_MIN_DATES}개 전이라 아직 판단 이름"
+    lo, hi = live.sequence
+    text += f". 감시: {live.status}(95% 신뢰 수열 {_pct(lo)}~{_pct(hi)})"
+    if live.reason:
+        text += f". {live.reason}"
+    if live.status == DOWNGRADED:
+        text += ". 적중률을 쓰지 않고 관측으로만 보인다"
+    if live.brier is not None:
+        text += (
+            f". Brier 점수 {live.brier:.3f}(기준선 비율이면 {live.brier_baseline:.3f}, "
+            f"기술 점수 {live.skill:+.2f})"
+        )
     return text
+
+
+def _history_text(history: list | None) -> str:
+    if history is None:
+        return "이 카드에는 붙이지 않았다(DB를 보지 않음)"
+    if not history:
+        return "없음"
+    return "; ".join(
+        f"{c.changed_at:%Y-%m-%d} {c.old} → {c.new}({c.reason}{', ' + c.link if c.link else ''})"
+        for c in history
+    )

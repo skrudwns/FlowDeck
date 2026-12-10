@@ -288,3 +288,26 @@ class BriefClaim(Base):
     scored_date: Mapped[date | None] = mapped_column(Date)
     # True/False. 채점했지만 판정할 수 없으면(체인 가격이 빠짐) None
     hit: Mapped[bool | None] = mapped_column(Boolean)
+    # 내보낼 때 말한 적중률과 카드 목록 판 (ADR-0025 5절). 이 열이 생기기 전 카드는 None
+    stated_rate: Mapped[float | None] = mapped_column(Float)
+    catalog_version: Mapped[str | None] = mapped_column(String(16))
+
+
+class InsightChange(Base):
+    """인사이트의 바뀐 기록 (ADR-0025 7절). 감시 상태(정상/주의/강등), 복귀 등을 남긴다.
+
+    지우지 않는다. 근거 카드와 공개 페이지가 읽는다.
+    """
+
+    __tablename__ = "insight_changes"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    insight: Mapped[str] = mapped_column(String(40), index=True)
+    # 무엇이 바뀌었나: status 등
+    field: Mapped[str] = mapped_column(String(40))
+    old: Mapped[str | None] = mapped_column(Text)
+    new: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    # 근거 링크 (분석 노트, 커밋, PR 등). 감시가 남긴 기록은 비어 있다
+    link: Mapped[str | None] = mapped_column(Text)

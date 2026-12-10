@@ -28,6 +28,8 @@ class AnswerItem:
     date: str
     extra: dict[str, Any] = field(default_factory=dict)
     explanation: dict[str, Any] = field(default_factory=dict)
+    # 실제 성적 감시에서 강등한 카드면 그 근거 한 줄 (ADR-0025 5절). 적중률을 쓰지 않는다
+    downgrade: str | None = None
 
     def __post_init__(self):
         info = CATALOG[self.insight]  # 목록에 없는 인사이트는 만들 수 없다
@@ -36,16 +38,18 @@ class AnswerItem:
 
     @property
     def kind(self) -> str:
-        return CATALOG[self.insight].label
+        return "관측" if self.downgrade else CATALOG[self.insight].label
 
     @property
     def grade(self) -> str | None:
         info = CATALOG[self.insight]
-        return None if info.kind == "observation" or info.observation_only else info.grade
+        if info.kind == "observation" or info.observation_only or self.downgrade:
+            return None
+        return info.grade
 
     @property
     def evidence(self) -> str:
-        return CATALOG[self.insight].evidence()
+        return self.downgrade or CATALOG[self.insight].evidence()
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -65,8 +69,12 @@ def _good(card) -> dict[str, Any]:
     return {"good_id": card.good_id, "name": card.name, "category": card.category}
 
 
-def brief_answers(brief: Brief) -> list[AnswerItem]:
-    """브리프 한 부를 답 항목으로. 브리프에 보이는 값과 같은 값만 담는다."""
+def brief_answers(brief: Brief, downgrades: dict[str, str] | None = None) -> list[AnswerItem]:
+    """브리프 한 부를 답 항목으로. 브리프에 보이는 값과 같은 값만 담는다.
+
+    downgrades: 실제 성적 감시에서 강등한 인사이트 → 근거 한 줄.
+    """
+    downgrades = downgrades or {}
     items: list[AnswerItem] = []
     day = brief.date
     # 브리프가 인상 카드로 고른 (상품, 체인). 나머지 5% 이상 인상은 관측으로만 남긴다
@@ -76,7 +84,9 @@ def brief_answers(brief: Brief) -> list[AnswerItem]:
 
     def add(purpose, insight, target, value, why, **extra):
         why = {**why, "rule": CATALOG[insight].rule, "provenance": source}
-        items.append(AnswerItem(purpose, insight, target, value, day, extra, why))
+        items.append(
+            AnswerItem(purpose, insight, target, value, day, extra, why, downgrades.get(insight))
+        )
 
     for card in brief.cards:
         good = _good(card)
