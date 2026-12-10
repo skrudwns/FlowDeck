@@ -9,7 +9,7 @@
 - "확실", "반드시", "보장" 같은 말은 쓰지 않는다(FORBIDDEN, 테스트가 막는다).
 """
 
-from flowdeck.brief.catalog import DATA_SOURCES, PURPOSES, Insight, per_ten
+from flowdeck.brief.catalog import DATA_SOURCES, PURPOSE_SCOPES, PURPOSES, Insight, per_ten
 from flowdeck.brief.scoring import SCORED_KINDS
 from flowdeck.brief.track_record import DOWNGRADED, LiveRecord, paired_text
 from flowdeck.brief.track_record import MIN_DATES as LIVE_MIN_DATES
@@ -42,6 +42,12 @@ def render_card(
     return "\n".join(lines)
 
 
+def _question_text(insight: Insight, purposes: str) -> str:
+    text = f"{insight.question} (질문 틀: {purposes})"
+    scopes = [PURPOSE_SCOPES[p] for p in insight.answers if p in PURPOSE_SCOPES]
+    return text + "".join(f". {scope}" for scope in scopes)
+
+
 def card_rows(
     insight: Insight,
     notes: list[Note],
@@ -51,7 +57,7 @@ def card_rows(
     """근거 카드의 칸과 내용. 마크다운 카드와 API가 같이 쓴다."""
     purposes = ", ".join(PURPOSES[p] for p in insight.answers)
     rows = [
-        _row("무엇에 답하나", f"{insight.question} (질문 틀: {purposes})"),
+        _row("무엇에 답하나", _question_text(insight, purposes)),
         _row("종류", insight.label),
         _row("어떻게 쟀나", insight.rule),
         _row("잰 자료", insight.period),

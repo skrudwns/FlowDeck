@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from flowdeck.brief.catalog import CATALOG
-from flowdeck.trust.card import FORBIDDEN, per_ten, render_card
+from flowdeck.trust.card import FORBIDDEN, card_rows, per_ten, render_card
 from flowdeck.trust.check import check, parse_range
 from flowdeck.trust.ledger import (
     SIGNAL_COLUMNS,
@@ -195,3 +195,10 @@ def test_verified_needs_multiple_testing(real):
     }
     problems = check(root, fake)
     assert any("다중 검정" in p for p in problems)
+
+
+def test_sourcing_card_states_scope():
+    # 대형 체인 소매가 비교는 매입가를 답하지 않는다고 근거 카드에 적는다 (AN-0014)
+    rows = dict(card_rows(CATALOG["confirmed"], load_ledger(find_root()), None, None))
+    assert "질문 틀: 대형 체인 소매가 비교" in rows["무엇에 답하나"]
+    assert "매입가는 답하지 않는다" in rows["무엇에 답하나"]

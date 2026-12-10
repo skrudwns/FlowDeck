@@ -15,7 +15,7 @@ from typing import Any
 
 from flowdeck.brief import data_status, explain
 from flowdeck.brief.cards import MIN_CHAINS, POSITION_SHIFT, RISE, Brief
-from flowdeck.brief.catalog import CATALOG, PURPOSES, VARIED_CHAINS
+from flowdeck.brief.catalog import CATALOG, PURPOSE_SCOPES, PURPOSES, VARIED_CHAINS
 from flowdeck.brief.data_status import DataContext
 
 
@@ -75,6 +75,7 @@ class AnswerItem:
         data.pop("extra")
         data.update(
             purpose_name=PURPOSES[self.purpose],
+            purpose_scope=PURPOSE_SCOPES.get(self.purpose),
             insight_name=CATALOG[self.insight].name,
             kind=self.kind,
             grade=self.grade,
