@@ -13,9 +13,10 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from flowdeck.brief import explain
+from flowdeck.brief import data_status, explain
 from flowdeck.brief.cards import MIN_CHAINS, POSITION_SHIFT, RISE, Brief
 from flowdeck.brief.catalog import CATALOG, PURPOSES
+from flowdeck.brief.data_status import DataContext
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,8 @@ class AnswerItem:
     explanation: dict[str, Any] = field(default_factory=dict)
     # 실제 성적 감시에서 강등한 카드면 그 근거 한 줄 (ADR-0025 5절). 적중률을 쓰지 않는다
     downgrade: str | None = None
+    # 자료 상태 (ADR-0025 6절): 시의성, 정확성, 완전성, 비교 가능성, 명확성
+    status: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self):
         info = CATALOG[self.insight]  # 목록에 없는 인사이트는 만들 수 없다
@@ -49,7 +52,11 @@ class AnswerItem:
 
     @property
     def evidence(self) -> str:
-        return self.downgrade or CATALOG[self.insight].evidence()
+        text = self.downgrade or CATALOG[self.insight].evidence()
+        if self.status.get("delayed") and not self.downgrade:
+            age = self.status["timeliness"]["age_days"]
+            text = f"자료 지연(마지막 조사일 {age}일 전). " + text
+        return text
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -69,12 +76,18 @@ def _good(card) -> dict[str, Any]:
     return {"good_id": card.good_id, "name": card.name, "category": card.category}
 
 
-def brief_answers(brief: Brief, downgrades: dict[str, str] | None = None) -> list[AnswerItem]:
+def brief_answers(
+    brief: Brief,
+    downgrades: dict[str, str] | None = None,
+    context: "DataContext | None" = None,
+) -> list[AnswerItem]:
     """브리프 한 부를 답 항목으로. 브리프에 보이는 값과 같은 값만 담는다.
 
     downgrades: 실제 성적 감시에서 강등한 인사이트 → 근거 한 줄.
+    context: 자료 상태 재료. 주면 답 항목마다 자료 상태를 붙인다(ADR-0025 6절).
     """
     downgrades = downgrades or {}
+    base = data_status.brief_status(brief, context) if context else None
     items: list[AnswerItem] = []
     day = brief.date
     # 브리프가 인상 카드로 고른 (상품, 체인). 나머지 5% 이상 인상은 관측으로만 남긴다
@@ -84,8 +97,11 @@ def brief_answers(brief: Brief, downgrades: dict[str, str] | None = None) -> lis
 
     def add(purpose, insight, target, value, why, **extra):
         why = {**why, "rule": CATALOG[insight].rule, "provenance": source}
+        status = data_status.item_status(insight, target, brief, context, base) if context else {}
         items.append(
-            AnswerItem(purpose, insight, target, value, day, extra, why, downgrades.get(insight))
+            AnswerItem(
+                purpose, insight, target, value, day, extra, why, downgrades.get(insight), status
+            )
         )
 
     for card in brief.cards:

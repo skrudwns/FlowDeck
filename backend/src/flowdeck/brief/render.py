@@ -14,6 +14,13 @@ from flowdeck.brief.cards import (
     ProductCard,
 )
 from flowdeck.brief.catalog import CATALOG
+from flowdeck.brief.data_status import (
+    DataContext,
+    brief_status,
+    clarity,
+    comparability,
+    delayed_note,
+)
 from flowdeck.brief.track_record import DOWNGRADED, MIN_DATES, WATCH, LiveRecord, downgrade_text
 from flowdeck.chamgagyeok.derive import REGULAR_WINDOW
 
@@ -229,11 +236,34 @@ def _live_section(live: list[LiveRecord] | None) -> list[str]:
     return lines
 
 
-def _evidence(key: str, live: list[LiveRecord] | None) -> str:
+def _evidence(key: str, live: list[LiveRecord] | None, status: dict | None = None) -> str:
     record = next((r for r in live or [] if r.kind == key), None)
     if record is not None and record.downgraded:
         return downgrade_text(record)
-    return CATALOG[key].evidence()
+    text = CATALOG[key].evidence()
+    if status and status["timeliness"]["stale"]:
+        text = f"자료 지연(마지막 조사일 {status['timeliness']['age_days']}일 전). " + text
+    return text
+
+
+def _status_section(status: dict | None) -> list[str]:
+    """자료 상태 (ADR-0025 6절)."""
+    if status is None:
+        return []
+    lines = []
+    if status["timeliness"]["stale"]:
+        lines += [f"**{delayed_note(status)}.**", ""]
+    lines += [
+        "## 자료 상태",
+        "",
+        f"- 시의성: {status['timeliness']['text']}.",
+        f"- 정확성: {status['accuracy']['text']}.",
+        f"- 완전성: {status['completeness']['text']}.",
+        f"- 비교 가능성: {status['comparability']['text']}.",
+        f"- {status['clarity']['text']}.",
+        "",
+    ]
+    return lines
 
 
 def _why_section(
@@ -259,8 +289,16 @@ def render_markdown(
     keywords: list[str] | None = None,
     goods: list[str] | None = None,
     live: list[LiveRecord] | None = None,
+    context: DataContext | None = None,
 ) -> str:
     keywords, goods = keywords or [], goods or []
+    status = None
+    if context is not None:
+        status = {
+            **brief_status(brief, context),
+            "comparability": comparability("confirmed", context),
+            "clarity": clarity("confirmed"),
+        }
     cards = brief.cards
     confirmed = [c for c in cards if c.confirmed]
     lines = [
@@ -272,13 +310,14 @@ def render_markdown(
         "",
         "읽는 법",
         "",
-        f"- **확인됨**: 두 조사 연속 가장 싼 체인. {_evidence('confirmed', live)}.",
-        f"- **이번 조사**: 이번 조사에서만 가장 싼 체인. {_evidence('current', live)}.",
+        f"- **확인됨**: 두 조사 연속 가장 싼 체인. {_evidence('confirmed', live, status)}.",
+        f"- **이번 조사**: 이번 조사에서만 가장 싼 체인. {_evidence('current', live, status)}.",
         "- **단위가격**: 참가격이 상품마다 정한 기준량(100g, 100ml, 1개 등)당 가격.",
         f"- **평소 가격**: 그 체인의 최근 {REGULAR_WINDOW}번 조사에서 세일 표기가 아닌 가격 중 "
         "가장 자주 나온 값. 세일인지 판정하지 않는다.",
         "- 가격 범위와 차이는 조사일의 관측값이다. 앞으로 어떻게 될지 말하지 않는다.",
         "",
+        *_status_section(status),
         *_live_section(live),
         "## 체인별 가장 싼 상품 수",
         "",
