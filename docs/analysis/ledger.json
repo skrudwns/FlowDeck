@@ -642,6 +642,22 @@
    "rule_changes": [],
    "acknowledged": [],
    "signals": []
+  },
+  {
+   "analysis": "AN-0015",
+   "title": "처음 보는 과거 자료(2021~2024)에서도 브리프 카드가 맞나",
+   "path": "docs/analysis/0015-blind-holdout.md",
+   "status": "결과 전",
+   "has_table": false,
+   "marks": [],
+   "rules": {
+    "sha": "bb2533bd5e5dca18ca0519f5d57939e14edb7a4f",
+    "day": "2026-12-11"
+   },
+   "results": null,
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": []
   }
  ]
 }
