@@ -79,8 +79,8 @@ def test_record_score_and_live_rates(session_factory):
 
         text = render_markdown(brief, "x", live=list(rates.values()))
         assert "## 지난 브리프는 맞았나" in text
-        assert "| 확인됨 | 1회 | 1/1 (100.0%) | 84.5% |" in text
-        assert "| 이번 조사 | 1회 | 1/2 (50.0%) | 75.2% |" in text
+        assert "| 확인됨 | 1회 | 1/1 (100.0%) | 84.7% (83%~86%) |" in text
+        assert "| 이번 조사 | 1회 | 1/2 (50.0%) | 75.4% (74%~77%) |" in text
         assert "**주의**" not in text  # 판정이 적어 경고하지 않는다
 
 

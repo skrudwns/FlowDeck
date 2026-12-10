@@ -15,11 +15,11 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from flowdeck.brief.cards import CONFIRMED_HIT_RATE, CURRENT_HIT_RATE, MIN_CHAINS, Brief
+from flowdeck.brief.cards import MIN_CHAINS, Brief
+from flowdeck.brief.catalog import CATALOG
 from flowdeck.models import BriefClaim, PriceObservation
 
 SEP = "·"
-BACKTEST = {"confirmed": CONFIRMED_HIT_RATE, "current": CURRENT_HIT_RATE}
 # 실제 적중률이 백테스트보다 이만큼 낮고 판정이 이만큼 쌓이면 브리프에 경고를 붙인다
 WARN_GAP = 0.10
 WARN_MIN_JUDGED = 100
@@ -109,7 +109,7 @@ class LiveRate:
 
     @property
     def backtest(self) -> float:
-        return BACKTEST[self.kind]
+        return CATALOG[self.kind].rate
 
     @property
     def warning(self) -> bool:

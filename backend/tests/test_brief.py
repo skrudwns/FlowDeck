@@ -82,7 +82,8 @@ def test_markdown_and_csv():
     assert "| 상품2 | C (이번 조사) | 400원 | - | - | 400원 ~ 500원 (3곳) | 16% 낮음 |" in text
     assert "| 상품1 | A (확인됨) | 900원 (세일 표기) |" in text
     assert "| 상품2 | B | C | 400원 |" in text
-    assert "84.5%가 그대로" in text and "75.2%가 그대로" in text
+    assert "다음 조사에도 84.7%가 맞았다, 95% 구간 83%~86%" in text
+    assert "75.4%가 맞았다" in text
     assert "출처: 한국소비자원 참가격" in text
 
     table = list(csv.DictReader(io.StringIO(render_csv(brief))))
@@ -158,10 +159,11 @@ def test_position_change_and_rises():
     text = render_markdown(brief, "x")
     assert "## 체인 위치" in text
     assert "| A | -10.0% | -10.5%p |" in text
-    assert "상품 전체로 가장 싼 체인은 **A**" in text
+    assert "상품 전체로 가장 싼 체인은 **A**. 관측 사실." in text
     assert "**A**는 6번 전 조사보다 시장 대비 10.5%p 싸졌다" in text
+    assert "근거 약함(판정 59건, 조사일 31개)" in text
     assert "| 상품1 | B | 1,000원 | 1,100원 | 10% |" in text
-    assert "검증 초기다" in text
+    assert "근거 약함(판정 62건, 조사일 1개)" in text
 
 
 def test_no_position_change_without_enough_dates():

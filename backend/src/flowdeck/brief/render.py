@@ -5,18 +5,13 @@ import io
 import math
 
 from flowdeck.brief.cards import (
-    CONFIRMED_HIT_RATE,
-    CURRENT_HIT_RATE,
-    LOWEST_CHAIN_HIT_RATE,
     POSITION_LOOKBACK,
     POSITION_SHIFT,
-    POSITION_SHIFT_HIT_RATE,
     RISE_CHAINS,
-    RISE_KEPT_HIT_RATE,
-    UNIT_LOWEST_HIT_RATE,
     Brief,
     ProductCard,
 )
+from flowdeck.brief.catalog import CATALOG
 from flowdeck.brief.scoring import WARN_GAP, LiveRate
 from flowdeck.chamgagyeok.derive import REGULAR_WINDOW
 
@@ -94,8 +89,7 @@ def _unit_ranking(brief: Brief, picked: list[ProductCard], top: int = 5) -> list
             "",
             f"### {category} ({label}, {len(same)}개 중 {min(top, len(same))}개)",
             "",
-            f"1위는 지난 2년 자료로 되짚어 보면 2주 뒤에도 "
-            f"{UNIT_LOWEST_HIT_RATE:.1%}가 그대로였다.",
+            f"1위: {CATALOG['unit_lowest'].evidence()}.",
             "",
             "| 순위 | 상품 | 가장 싼 체인 | 가격 | 단위가격 |",
             "|---|---|---|---|---|",
@@ -134,15 +128,14 @@ def _position_section(brief: Brief) -> list[str]:
     lowest = brief.lowest_chain
     lines += [
         "",
-        f"- 상품 전체로 가장 싼 체인은 **{lowest}**. 지난 2년 자료로 되짚어 보면 2주 뒤에도 "
-        f"{LOWEST_CHAIN_HIT_RATE:.1%}가 그대로였다.",
+        f"- 상품 전체로 가장 싼 체인은 **{lowest}**. {CATALOG['lowest_chain'].evidence()}.",
     ]
     for chain, delta in moved:
         word = "비싸졌다" if delta > 0 else "싸졌다"
         lines.append(
             f"- **{chain}**는 {POSITION_LOOKBACK}번 전 조사보다 시장 대비 {abs(delta) * 100:.1f}%p "
-            f"{word}. 이만큼 움직인 변화는 다음 조사에도 같은 방향이었던 비율이 "
-            f"{POSITION_SHIFT_HIT_RATE:.1%}였다."
+            f"{word}. 이만큼 움직인 변화가 다음 조사에도 같은 방향이었나: "
+            f"{CATALOG['position_shift'].evidence()}."
         )
     lines.append(
         "- 위치 수치 자체는 2주 사이 ±2%p 밖으로 나가는 일이 23%라 수치는 관측값으로만 본다."
@@ -159,8 +152,7 @@ def _rise_section(brief: Brief) -> list[str]:
         f"## {'·'.join(RISE_CHAINS)}에서 5% 이상 오른 상품 ({len(rises)}개 중 "
         f"{min(len(rises), TOP)}개)",
         "",
-        f"다음 조사에도 인상이 유지된 비율 {RISE_KEPT_HIT_RATE:.1%}. "
-        "검증 초기다(조사일 한 쌍, AN-0009).",
+        f"다음 조사에도 인상이 유지되나: {CATALOG['rise_kept'].evidence()}.",
         "",
         "| 상품 | 체인 | 이전 | 이번 | 오름 |",
         "|---|---|---|---|---|",
@@ -186,12 +178,16 @@ def _live_section(live: list[LiveRate] | None) -> list[str]:
     lines += [
         "지난 브리프의 카드를 다음 조사일 가격으로 채점했다.",
         "",
-        "| 카드 | 채점한 브리프 | 맞음 | 과거 자료 백테스트 |",
+        "| 카드 | 채점한 브리프 | 맞음 | 과거 자료 백테스트 (95% 구간) |",
         "|---|---|---|---|",
     ]
     for r in live:
         rate = "-" if r.rate is None else f"{r.hits:,}/{r.judged:,} ({r.rate:.1%})"
-        lines.append(f"| {KIND_NAMES[r.kind]} | {r.briefs}회 | {rate} | {r.backtest:.1%} |")
+        info = CATALOG[r.kind]
+        lines.append(
+            f"| {KIND_NAMES[r.kind]} | {r.briefs}회 | {rate} "
+            f"| {info.rate:.1%} ({info.low:.0%}~{info.high:.0%}) |"
+        )
     for r in live:
         if r.warning:
             lines.append("")
@@ -222,10 +218,8 @@ def render_markdown(
         "",
         "읽는 법",
         "",
-        f"- **확인됨**: 두 조사 연속 가장 싼 체인. 지난 2년 자료로 되짚어 보면 2주 뒤에도 "
-        f"{CONFIRMED_HIT_RATE:.1%}가 그대로였다.",
-        f"- **이번 조사**: 이번 조사에서만 가장 싼 체인. 같은 방식으로 "
-        f"{CURRENT_HIT_RATE:.1%}가 그대로였다.",
+        f"- **확인됨**: 두 조사 연속 가장 싼 체인. {CATALOG['confirmed'].evidence()}.",
+        f"- **이번 조사**: 이번 조사에서만 가장 싼 체인. {CATALOG['current'].evidence()}.",
         "- **단위가격**: 참가격이 상품마다 정한 기준량(100g, 100ml, 1개 등)당 가격.",
         f"- **평소 가격**: 그 체인의 최근 {REGULAR_WINDOW}번 조사에서 세일 표기가 아닌 가격 중 "
         "가장 자주 나온 값. 세일인지 판정하지 않는다.",
