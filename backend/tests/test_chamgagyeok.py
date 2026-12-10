@@ -90,3 +90,25 @@ def test_call_cap():
     )
     with pytest.raises(FetchError, match="상한"):
         recent_survey_dates(client, date(2026, 12, 9), count=2)
+
+
+def test_retries_truncated_response():
+    replies = iter(['<?xml version="1.0"?><response><result><item><a>1', xml([{"a": "1"}])])
+    client = ChamgagyeokClient(
+        "key",
+        delay_seconds=0,
+        retry_wait=0,
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, text=next(replies))),
+    )
+    assert client.rows("getProductInfoSvc.do") == [{"a": "1"}]
+
+
+def test_gives_up_after_retries():
+    client = ChamgagyeokClient(
+        "key",
+        delay_seconds=0,
+        retry_wait=0,
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, text="<response><result>")),
+    )
+    with pytest.raises(FetchError, match="3번 받아도"):
+        client.rows("getProductInfoSvc.do")

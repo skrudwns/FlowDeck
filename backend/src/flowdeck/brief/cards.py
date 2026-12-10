@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from statistics import median
 from typing import Any
 
+from flowdeck.chamgagyeok.derive import regular_price, unit_label, unit_price
+
 # AN-0008: 2024-11 ~ 2026-10 참가격 46개 조사일, 다음 조사일에도 맞은 비율
 CONFIRMED_HIT_RATE = 0.845
 CURRENT_HIT_RATE = 0.752
@@ -27,6 +29,25 @@ class ProductCard:
     # 이전 조사일의 가장 싼 체인들
     previous_cheapest: tuple[str, ...]
     sale: dict[str, str]
+    # 가장 싼 가격의 기준량당 가격과 기준량 이름 (예: "100g당"). 용량을 모르면 None
+    unit_price: float | None = None
+    unit_label: str | None = None
+    # 체인 → 평소 가격 (최근 조사에서 세일 표기가 아닌 가격 중 가장 흔한 값, ADR-0019)
+    regular: dict[str, float] | None = None
+
+    @property
+    def cheapest_regular(self) -> float | None:
+        """가장 싼 체인의 평소 가격. 공동 1위면 평소 가격이 있는 첫 체인."""
+        for c in self.cheapest:
+            if self.regular and c in self.regular:
+                return self.regular[c]
+        return None
+
+    @property
+    def below_regular(self) -> float | None:
+        """가장 싼 가격이 그 체인 평소 가격보다 몇 % 낮은가. 평소보다 비싸면 음수."""
+        regular = self.cheapest_regular
+        return None if regular is None else 1 - self.low / regular
 
     @property
     def low(self) -> float:
@@ -76,7 +97,10 @@ def _cheapest(prices: dict[str, float]) -> tuple[str, ...]:
 
 
 def build_brief(rows: list[dict[str, Any]], chains: tuple[str, ...]) -> Brief:
-    """rows: chamgagyeok-prices 레코드. 조사일 두 개가 들어 있어야 한다."""
+    """rows: 관측(레코드 모양). 조사일이 두 개 이상 있어야 한다.
+
+    카드는 마지막 두 조사일로 만들고, 평소 가격은 들어 있는 조사일 전체(최근 몇 번)로 본다.
+    """
     dates = sorted({r["date"] for r in rows if r.get("date")})
     if len(dates) < 2:
         raise ValueError(f"조사일이 두 개 필요함: {dates}")
@@ -86,6 +110,9 @@ def build_brief(rows: list[dict[str, Any]], chains: tuple[str, ...]) -> Brief:
     names: dict[str, str] = {}
     categories: dict[str, str | None] = {}
     sales: dict[tuple[str, str], str] = {}
+    # (상품, 조사일, 체인) → 세일 표기. 점포 하나라도 Y면 Y, N만 있으면 N
+    chain_sale: dict[tuple[str, str, str], bool] = {}
+    units: dict[str, tuple] = {}
     for r in rows:
         if r.get("price") is None or not r.get("good_id") or r.get("chain") not in chains:
             continue
@@ -95,6 +122,15 @@ def build_brief(rows: list[dict[str, Any]], chains: tuple[str, ...]) -> Brief:
         categories.setdefault(good, r.get("category"))
         if r["date"] == current and r.get("sale") == "Y":
             sales[(good, r["chain"])] = "Y"
+        key = (good, r["date"], r["chain"])
+        if r.get("sale") == "Y":
+            chain_sale[key] = True
+        elif r.get("sale") == "N":
+            chain_sale.setdefault(key, False)
+        if r.get("total_amount") and good not in units:
+            units[good] = tuple(
+                r.get(k) for k in ("total_amount", "total_unit", "base_amount", "base_unit")
+            )
 
     def chain_prices(good: str, day: str) -> dict[str, float]:
         return {
@@ -110,6 +146,17 @@ def build_brief(rows: list[dict[str, Any]], chains: tuple[str, ...]) -> Brief:
             continue
         before = chain_prices(good, previous_date)
         cheapest, previous_cheapest = _cheapest(now), _cheapest(before)
+        regular = {}
+        for c in now:
+            history = [
+                (median(store_prices[(good, d, c)]), chain_sale.get((good, d, c)))
+                for d in dates
+                if (good, d, c) in store_prices
+            ]
+            value = regular_price(history)
+            if value is not None:
+                regular[c] = value
+        size = units.get(good, (None, None, None, None))
         cards.append(
             ProductCard(
                 good_id=good,
@@ -121,6 +168,9 @@ def build_brief(rows: list[dict[str, Any]], chains: tuple[str, ...]) -> Brief:
                 confirmed=tuple(c for c in cheapest if c in previous_cheapest),
                 previous_cheapest=previous_cheapest,
                 sale={c: s for (g, c), s in sales.items() if g == good},
+                unit_price=unit_price(min(now.values()), *size),
+                unit_label=unit_label(size[2], size[3]),
+                regular=regular,
             )
         )
     return Brief(date=current, previous_date=previous_date, cards=cards, chains=chains)

@@ -30,6 +30,7 @@ from flowdeck.brief.cards import build_brief
 from flowdeck.brief.render import render_csv, render_markdown
 from flowdeck.chamgagyeok import observations
 from flowdeck.chamgagyeok.client import ChamgagyeokClient
+from flowdeck.chamgagyeok.derive import REGULAR_WINDOW
 from flowdeck.chamgagyeok.records import CHAINS as CHAMGAGYEOK_CHAINS
 from flowdeck.chamgagyeok.records import JOB as CHAMGAGYEOK
 from flowdeck.chamgagyeok.records import chamgagyeok_source, recent_survey_dates
@@ -351,7 +352,8 @@ def _brief(
     session_factory, out: Path, csv_path: Path | None, keywords: list[str], goods: list[str]
 ) -> int:
     with session_factory() as session:
-        rows = observations.recent_rows(session)
+        # 카드는 마지막 두 조사일, 평소 가격은 최근 REGULAR_WINDOW번 조사로 본다 (ADR-0019)
+        rows = observations.recent_rows(session, dates=REGULAR_WINDOW)
         if not rows:
             print("관측 테이블이 비어 있음", file=sys.stderr)
             return 1

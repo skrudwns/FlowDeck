@@ -173,7 +173,7 @@ def backfill(
 
 
 def recent_rows(session: Session, dates: int = 2) -> list[dict[str, Any]]:
-    """최근 조사일 dates개의 관측을 브리프가 읽는 레코드 모양으로."""
+    """최근 조사일 dates개의 관측을 브리프가 읽는 레코드 모양으로 (용량 포함)."""
     days = session.scalars(
         select(PriceObservation.survey_date)
         .distinct()
@@ -195,6 +195,10 @@ def recent_rows(session: Session, dates: int = 2) -> list[dict[str, Any]]:
             "category": p.category if p else None,
             "price": o.price,
             "sale": {True: "Y", False: "N"}.get(o.sale),
+            "total_amount": p.total_amount if p else None,
+            "total_unit": p.total_unit if p else None,
+            "base_amount": p.base_amount if p else None,
+            "base_unit": p.base_unit if p else None,
         }
         for o, p in rows
     ]
