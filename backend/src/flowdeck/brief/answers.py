@@ -15,7 +15,7 @@ from typing import Any
 
 from flowdeck.brief import data_status, explain
 from flowdeck.brief.cards import MIN_CHAINS, POSITION_SHIFT, RISE, Brief
-from flowdeck.brief.catalog import CATALOG, PURPOSES
+from flowdeck.brief.catalog import CATALOG, PURPOSES, VARIED_CHAINS
 from flowdeck.brief.data_status import DataContext
 
 
@@ -51,8 +51,20 @@ class AnswerItem:
         return info.grade
 
     @property
+    def chains(self) -> tuple[str, ...]:
+        """이 답이 이름 붙인 체인."""
+        if "chain" in self.target:
+            return (self.target["chain"],)
+        named = self.value.get("chains")
+        return tuple(named) if isinstance(named, list) else ()
+
+    @property
     def evidence(self) -> str:
         text = self.downgrade or CATALOG[self.insight].evidence()
+        varied = [c for c in VARIED_CHAINS if c in self.chains]
+        if varied:
+            names = explain._josa("·".join(varied), "은", "는")
+            text += f". {names} 점포마다 가격이 달라 조사한 점포 기준이다"
         if self.status.get("delayed") and not self.downgrade:
             age = self.status["timeliness"]["age_days"]
             text = f"자료 지연(마지막 조사일 {age}일 전). " + text

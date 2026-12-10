@@ -58,3 +58,13 @@ def test_item_rules_and_json():
     data = json.loads(answers_json(brief_answers(build_brief(sample(), CHAINS))))
     assert {"purpose_name", "insight_name", "kind", "grade", "evidence", "date"} <= set(data[0])
     assert data[0]["purpose_name"] == "매입처"
+
+
+def test_varied_chains_say_surveyed_stores():
+    # 점포마다 가격이 다른 체인을 이름 붙인 답은 조사한 점포 기준이라고 적는다 (AN-0014)
+    lotte = AnswerItem("sourcing", "current", {"good_id": "1"}, {"chains": ["롯데슈퍼"]}, NOW)
+    assert lotte.evidence.endswith("롯데슈퍼는 점포마다 가격이 달라 조사한 점포 기준이다")
+    both = AnswerItem("sourcing", "chain_position", {"chain": "농협"}, {}, NOW)
+    assert both.evidence.endswith("농협은 점포마다 가격이 달라 조사한 점포 기준이다")
+    emart = AnswerItem("sourcing", "current", {"good_id": "1"}, {"chains": ["이마트"]}, NOW)
+    assert "조사한 점포" not in emart.evidence
