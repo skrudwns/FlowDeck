@@ -77,6 +77,11 @@ def any_rise(g, t):
 rng = np.random.default_rng(0)
 
 
+def p_value(diffs) -> float:
+    """한쪽 부트스트랩 p값: 기준선과의 차이가 0 이하인 재표본 비율 (ADR-0025 4절). 0이 되지 않게 +1."""
+    return (sum(d <= 0 for d in diffs) + 1) / (len(diffs) + 1)
+
+
 def boot(rows, base_by_date, pooled):
     """rows: (신호 조사일, 맞음). 신호 조사일 단위 블록 부트스트랩."""
     by = defaultdict(lambda: [0, 0])
@@ -95,6 +100,7 @@ def boot(rows, base_by_date, pooled):
         rates.append(h / n)
         diffs.append(h / n - sum(base[k] * by[k][1] for k in pick) / n)
     lo, hi = np.percentile(rates, [2.5, 97.5])
+    boot.p = p_value(diffs)
     return rate, lo, hi, base_rate, tuple(np.percentile(diffs, [2.5, 97.5])), len(keys)
 
 
@@ -119,7 +125,7 @@ def report(name, rows, base_rows, n_signals):
         f"{name}: {rate:.3f} ({lo:.3f}~{hi:.3f}), 판정 {len(rows)}, 신호 {n_signals}, 신호 조사일 {n_dates}"
     )
     print(
-        f"   기준선 {base_rate:.3f} (전체 {pooled:.3f}, 판정 {len(base_rows)}), 차이 {d[0]:+.3f}~{d[1]:+.3f} → {g}"
+        f"   기준선 {base_rate:.3f} (전체 {pooled:.3f}, 판정 {len(base_rows)}), 차이 {d[0]:+.3f}~{d[1]:+.3f} → {g}, p {boot.p:.4f}"
     )
     return rate, lo, hi, base_rate, d, g
 

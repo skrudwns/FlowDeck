@@ -7,19 +7,23 @@ from flowdeck.brief.catalog import CATALOG
 from flowdeck.trust.card import FORBIDDEN, per_ten, render_card
 from flowdeck.trust.check import check, parse_range
 from flowdeck.trust.ledger import (
+    SIGNAL_COLUMNS,
     LedgerError,
+    benjamini_hochberg,
     find_root,
     load_ledger,
     parse_ledger_section,
     render,
 )
 
-TABLE = """## 대장
-
-| 신호 | 이름 | 등급 | 맞은 비율 | 구간 | 기준 | 기준선 | 차이 구간 | 판정 수 | 단위 수 | 단위 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| S1 | 시험 | {grade} | 60.0% | 55.0~65.0% | 50% | 40.0% | +10~+30%p | 100 | 12 | 조사일 |
+HEADER = "| " + " | ".join(SIGNAL_COLUMNS) + " |\n|" + "---|" * len(SIGNAL_COLUMNS)
+TABLE = (
+    "## 대장\n\n"
+    + HEADER
+    + """
+| S1 | 시험 | {grade} | 60.0% | 55.0~65.0% | 50% | 40.0% | +10~+30%p | 0.0100 | 100 | 12 | 조사일 |
 {extra}"""
+)
 
 RULES = "# AN-0099: 시험\n\n- 상태: 규칙\n\n## 규칙\n\n- 50% 기준\n\n## 결과\n\n<아직>\n"
 
@@ -98,7 +102,7 @@ def test_bad_table():
     with pytest.raises(LedgerError, match="모르는 등급"):
         parse_ledger_section("AN-0099", TABLE.format(grade="좋음", extra=""))
     with pytest.raises(LedgerError, match="겹친다"):
-        dup = "| S1 | 시험 | 탈락 | - | - | - | - | - | - | - | - |\n"
+        dup = "| S1 | 시험 | 탈락 | - | - | - | - | - | - | - | - | - |\n"
         parse_ledger_section("AN-0099", TABLE.format(grade="탈락", extra=dup))
 
 
@@ -162,3 +166,32 @@ def test_grade_reasons(real):
     assert reason("position_shift") == "근거 약함: 구간 하한 61.1%가 기준 70%보다 낮다"
     assert "10개 미만" in reason("rise_kept")
     assert reason("lowest_chain").startswith("단순 규칙(93.2%)보다 낫지 않다")
+
+
+def test_benjamini_hochberg():
+    # m = 4, q = 0.10: 기준 0.025, 0.05, 0.075, 0.10. 0.07 ≤ 0.075라 앞의 셋이 통과
+    ps = {"a": 0.001, "b": 0.04, "c": 0.07, "d": 0.5}
+    assert benjamini_hochberg(ps) == {"a", "b", "c"}
+    # 앞 순위가 기준을 넘어도 뒤 순위가 기준 안이면 그 앞은 모두 통과 (단계 올림)
+    assert benjamini_hochberg({"a": 0.03, "b": 0.04}) == {"a", "b"}
+    assert benjamini_hochberg({"a": 0.2}) == set()
+    assert benjamini_hochberg({}) == set()
+
+
+def test_render_lists_multiple_testing(repo):
+    _commit(repo, RULES, "rules")
+    _commit(repo, _results(RULES), "results")
+    text = render(load_ledger(repo))
+    assert "| 0.0100 | 통과 |" in text
+    assert "p값이 있는 신호 1개를 한 묶음으로 Benjamini-Hochberg(q = 0.10)" in text
+
+
+def test_verified_needs_multiple_testing(real):
+    from dataclasses import replace
+
+    root, _ = real
+    fake = {
+        "x": replace(CATALOG["lowest_chain"], key="x", grade="verified", observation_only=False)
+    }
+    problems = check(root, fake)
+    assert any("다중 검정" in p for p in problems)

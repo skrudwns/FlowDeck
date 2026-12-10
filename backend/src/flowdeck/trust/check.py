@@ -3,6 +3,7 @@
 - 대장 파일(`docs/analysis/LEDGER.md`)이 노트와 git 이력에서 새로 만든 것과 같다.
 - 예측마다 대장의 신호가 있고, 등급과 숫자(적중률, 구간, 기준선, 판정 수, 조사일 수)가 같다.
 - 검증된 예측의 분석은 "사전 등록" 상태다. 결과를 보고 규칙을 고친 분석은 검증됨이 될 수 없다.
+- 검증된 예측은 대장 전체 다중 검정(Benjamini-Hochberg, q = 0.10)을 넘는다(ADR-0025 4절).
 - 모든 인사이트에 근거 카드 칸(무엇에 답하나, 어떻게 쟀나, 언제 틀리나, 자료)이 있다.
 
 CI가 pytest로 돌린다(tests/test_trust.py). git 이력 전체가 있어야 한다.
@@ -12,7 +13,14 @@ import re
 from pathlib import Path
 
 from flowdeck.brief.catalog import CATALOG, DATA_SOURCES, Insight
-from flowdeck.trust.ledger import LEDGER_PATH, LedgerError, load_ledger, render, signals_by_id
+from flowdeck.trust.ledger import (
+    LEDGER_PATH,
+    LedgerError,
+    fdr,
+    load_ledger,
+    render,
+    signals_by_id,
+)
 
 GRADE_WORDS = {"verified": "검증됨", "weak": "근거 약함"}
 _PCT = re.compile(r"^(-?\d+(?:\.\d+)?)%$")
@@ -61,6 +69,7 @@ def check(root: Path, catalog: dict[str, Insight] = CATALOG) -> list[str]:
             "`flowdeck trust ledger --write`로 다시 만들어 커밋한다"
         )
     by_id = signals_by_id(notes)
+    _, passed = fdr(notes)
     for key, insight in catalog.items():
         where = f"카드 {key}"
         for name in ("question", "rule", "period"):
@@ -95,6 +104,8 @@ def check(root: Path, catalog: dict[str, Insight] = CATALOG) -> list[str]:
             problems.append(f"{where}: 판정 수 {insight.judged} ≠ 대장 {signal.judged}")
         if insight.dates != parse_count(signal.units):
             problems.append(f"{where}: 조사일 수 {insight.dates} ≠ 대장 {signal.units}")
+        if insight.grade == "verified" and insight.signal not in passed:
+            problems.append(f"{where}: 검증됨인데 다중 검정(BH)을 넘지 못했다")
         if insight.grade == "verified" and note.status != "사전 등록":
             problems.append(f"{where}: 검증됨인데 분석 {note.analysis}가 {note.status} 상태다")
     return problems
