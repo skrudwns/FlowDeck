@@ -43,7 +43,9 @@ def store(session_factory):
 def test_brief_writes_markdown_and_csv(session_factory, tmp_path):
     store(session_factory)
     out, table = tmp_path / "brief.md", tmp_path / "brief.csv"
-    assert cli._brief(session_factory, out, table, ["라면"], []) == 0
+    answers = tmp_path / "answers.json"
+    assert cli._brief(session_factory, out, table, ["라면"], [], answers_path=answers) == 0
+    assert '"purpose_name": "매입처"' in answers.read_text(encoding="utf-8")
     text = out.read_text(encoding="utf-8")
     assert "2026-12-04 조사" in text
     assert f"| 라면(5입) | {CHAINS[0]} (확인됨) | 1,000원 |" in text

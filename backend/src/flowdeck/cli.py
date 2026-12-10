@@ -27,6 +27,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from flowdeck.brief import scoring
+from flowdeck.brief.answers import answers_json, brief_answers
 from flowdeck.brief.cards import POSITION_LOOKBACK, build_brief
 from flowdeck.brief.render import render_csv, render_markdown
 from flowdeck.chamgagyeok import observations
@@ -113,6 +114,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     brief.add_argument("--out", type=Path, required=True, help="마크다운 파일")
     brief.add_argument("--csv", type=Path, help="상품 전체 표 (CSV)")
+    brief.add_argument(
+        "--answers", type=Path, help="답 항목 (JSON, ADR-0021). 질문 틀·종류·근거가 붙는다"
+    )
     brief.add_argument("--keyword", nargs="*", default=[], help="관심 상품 이름·분류 검색어")
     brief.add_argument("--good", nargs="*", default=[], help="관심 상품 goodId")
     brief.add_argument(
@@ -174,7 +178,13 @@ def main(argv: list[str] | None = None) -> int:
         return _chamgagyeok(session_factory, args)
     if args.command == "brief":
         return _brief(
-            session_factory, args.out, args.csv, args.keyword, args.good, record=args.record
+            session_factory,
+            args.out,
+            args.csv,
+            args.keyword,
+            args.good,
+            record=args.record,
+            answers_path=args.answers,
         )
     if args.action == "add":
         return _add(session_factory, args.pcodes)
@@ -363,6 +373,7 @@ def _brief(
     keywords: list[str],
     goods: list[str],
     record: bool = False,
+    answers_path: Path | None = None,
 ) -> int:
     with session_factory() as session:
         # 카드는 마지막 두 조사일, 평소 가격은 최근 REGULAR_WINDOW번 조사(ADR-0019),
@@ -384,6 +395,10 @@ def _brief(
     if csv_path:
         csv_path.write_text(render_csv(brief), encoding="utf-8")
         print(f"저장: {csv_path}")
+    if answers_path:
+        items = brief_answers(brief)
+        answers_path.write_text(answers_json(items), encoding="utf-8")
+        print(f"저장: {answers_path} (답 항목 {len(items)}개)")
     return 0
 
 

@@ -115,6 +115,7 @@ def test_unit_price_regular_price_and_ranking():
     text = render_markdown(brief, "run 1", keywords=["라면 큰"])
     assert "| 라면 큰 | A (확인됨) | 4,000원 | 100g당 667원 | 평소 5,000원보다 20% 낮음 |" in text
     assert "### 라면 (100g당, 2개 중 2개)" in text
+    assert "상품이 2개뿐이라 1위가 유지되는지는 검증하지 않았다" in text
     assert "| 1 | 라면 작은 | B | 1,950원 | 100g당 650원 |" in text
     assert "| 2 | 라면 큰 | A | 4,000원 | 100g당 667원 |" in text
 

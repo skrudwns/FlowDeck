@@ -5,6 +5,7 @@ import io
 import math
 
 from flowdeck.brief.cards import (
+    MIN_CHAINS,
     POSITION_LOOKBACK,
     POSITION_SHIFT,
     RISE_CHAINS,
@@ -89,7 +90,9 @@ def _unit_ranking(brief: Brief, picked: list[ProductCard], top: int = 5) -> list
             "",
             f"### {category} ({label}, {len(same)}개 중 {min(top, len(same))}개)",
             "",
-            f"1위: {CATALOG['unit_lowest'].evidence()}.",
+            f"1위: {CATALOG['unit_lowest'].evidence()}."
+            if len(same) >= MIN_CHAINS
+            else "상품이 2개뿐이라 1위가 유지되는지는 검증하지 않았다(AN-0009는 3개 이상만 봤다).",
             "",
             "| 순위 | 상품 | 가장 싼 체인 | 가격 | 단위가격 |",
             "|---|---|---|---|---|",
