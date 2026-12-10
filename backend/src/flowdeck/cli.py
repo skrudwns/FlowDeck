@@ -26,7 +26,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from flowdeck.brief import data_status, scoring, track_record
+from flowdeck.brief import data_status, explain, scoring, subscriptions, track_record
 from flowdeck.brief.answers import answers_json, brief_answers
 from flowdeck.brief.cards import POSITION_LOOKBACK, build_brief
 from flowdeck.brief.render import render_csv, render_markdown
@@ -120,6 +120,14 @@ def main(argv: list[str] | None = None) -> int:
     brief.add_argument("--keyword", nargs="*", default=[], help="관심 상품 이름·분류 검색어")
     brief.add_argument("--good", nargs="*", default=[], help="관심 상품 goodId")
     brief.add_argument(
+        "--subscriptions",
+        type=Path,
+        help="구독 설정(*.toml) 디렉터리. 설정마다 맞춤 브리프 (ADR-0021)",
+    )
+    brief.add_argument(
+        "--subscription-out", type=Path, help="맞춤 브리프를 쓸 디렉터리 (--subscriptions와 같이)"
+    )
+    brief.add_argument(
         "--record",
         action="store_true",
         help="카드를 남기고 지난 카드를 채점한다 (ADR-0020). 정기 실행에서만 켠다",
@@ -210,6 +218,8 @@ def main(argv: list[str] | None = None) -> int:
             args.good,
             record=args.record,
             answers_path=args.answers,
+            subscriptions_dir=args.subscriptions,
+            subscription_out=args.subscription_out,
         )
     if args.action == "add":
         return _add(session_factory, args.pcodes)
@@ -399,7 +409,13 @@ def _brief(
     goods: list[str],
     record: bool = False,
     answers_path: Path | None = None,
+    subscriptions_dir: Path | None = None,
+    subscription_out: Path | None = None,
 ) -> int:
+    if (subscriptions_dir is None) != (subscription_out is None):
+        print("--subscriptions와 --subscription-out은 같이 준다", file=sys.stderr)
+        return 2
+    subs = subscriptions.load_dir(subscriptions_dir) if subscriptions_dir else []
     with session_factory() as session:
         # 카드는 마지막 두 조사일, 평소 가격은 최근 REGULAR_WINDOW번 조사(ADR-0019),
         # 체인 위치 변화는 POSITION_LOOKBACK번 전 조사와 비교한다 (AN-0009)
@@ -430,10 +446,24 @@ def _brief(
     if csv_path:
         csv_path.write_text(render_csv(brief), encoding="utf-8")
         print(f"저장: {csv_path}")
+    items = brief_answers(brief, downgrades, context) if answers_path or subs else []
     if answers_path:
-        items = brief_answers(brief, downgrades, context)
         answers_path.write_text(answers_json(items), encoding="utf-8")
         print(f"저장: {answers_path} (답 항목 {len(items)}개)")
+    if subs:
+        subscription_out.mkdir(parents=True, exist_ok=True)
+        status = data_status.brief_status(brief, context)
+        delayed = data_status.delayed_note(status) if status["timeliness"]["stale"] else None
+        source = explain.provenance(brief)["text"]
+        for sub in subs:
+            picked = subscriptions.select(items, sub)
+            missing = subscriptions.unanswered(brief, sub)
+            path = subscription_out / f"{sub.key}.md"
+            path.write_text(
+                subscriptions.render(sub, picked, brief.date, missing, delayed, source),
+                encoding="utf-8",
+            )
+            print(f"저장: {path} ({sub.name}, 답 항목 {len(picked)}개)")
     return 0
 
 
