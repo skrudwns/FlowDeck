@@ -21,7 +21,14 @@ from flowdeck.brief.data_status import (
     comparability,
     delayed_note,
 )
-from flowdeck.brief.track_record import DOWNGRADED, MIN_DATES, WATCH, LiveRecord, downgrade_text
+from flowdeck.brief.track_record import (
+    DOWNGRADED,
+    MIN_DATES,
+    WATCH,
+    LiveRecord,
+    downgrade_text,
+    paired_text,
+)
 from flowdeck.chamgagyeok.derive import REGULAR_WINDOW
 
 TOP = 20
@@ -214,8 +221,13 @@ def _live_section(live: list[LiveRecord] | None) -> list[str]:
         "",
         "- 감시: 조사일마다 적중률을 하나로 보고 95% 신뢰 수열을 낸다. 몇 번을 들여다봐도 잘못 울릴"
         " 확률이 5%를 넘지 않는다. 상한이 되짚어 본 적중률보다 낮으면 주의, 기준선보다 낮으면"
-        " 카드를 자동으로 강등해 적중률을 쓰지 않는다. 되돌리는 것은 사람이 한다.",
+        " 카드를 자동으로 강등해 적중률을 쓰지 않는다. 같은 카드에 단순 규칙을 썼을 때와의 차이도"
+        " 감시한다. 되돌리는 것은 사람이 한다.",
     ]
+    for r in live:
+        paired = paired_text(r)
+        if paired:
+            lines.append(f"- {KIND_NAMES[r.kind]}: {paired}.")
     briers = [r for r in live if r.brier is not None]
     if briers:
         parts = [

@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { Loading, Section } from "@/components/section";
 import { TrustBadge } from "@/components/trust-badge";
 import { api, unwrap, type Trust } from "@/lib/api/client";
-import { formatKst, formatRange, formatRate } from "@/lib/format";
+import { formatKst, formatPoints, formatPointsRange, formatRange, formatRate } from "@/lib/format";
 
 const TH = "px-4 py-2";
 const TD = "px-4 py-2 align-top";
@@ -61,7 +61,7 @@ async function TrustBody() {
       </Section>
 
       <Section title="실제로 내보낸 카드의 성적">
-        <Table head={["카드", "채점한 브리프", "맞음", "실제 적중률", "말한 적중률", "감시 (95% 신뢰 수열)", "Brier"]}>
+        <Table head={["카드", "채점한 브리프", "맞음", "실제 적중률", "말한 적중률", "감시 (95% 신뢰 수열)", "단순 규칙과 차이", "Brier"]}>
           {trust.live.map((r) => (
             <LiveRow key={r.kind} r={r} />
           ))}
@@ -174,6 +174,19 @@ function LiveRow({ r }: { r: Trust["live"][number] }) {
         <TrustBadge label={r.status} />
         {r.sequence ? <span className="ml-1 text-xs text-zinc-500">{formatRange(r.sequence)}</span> : null}
         {r.reason ? <p className="text-xs text-zinc-500">{r.reason}</p> : null}
+      </td>
+      <td className={TD}>
+        {r.paired_diff == null || r.baseline_live == null ? (
+          "-"
+        ) : (
+          <>
+            {formatPoints(r.paired_diff)}
+            <p className="text-xs text-zinc-500">
+              단순 규칙 {formatRate(r.baseline_live)}, 짝 {r.paired}건
+              {r.paired_interval ? `, 95% 구간 ${formatPointsRange(r.paired_interval)}` : ", 조사일 10개 전"}
+            </p>
+          </>
+        )}
       </td>
       <td className={TD}>
         {r.brier == null ? (

@@ -12,6 +12,15 @@
 - Brier 점수: 카드마다 (말한 적중률 - 맞음)². 기준선 점수는 같은 카드에 기준선 적중률을 말했다고
   보고 같은 식으로 잰다. 카드 종류마다 말한 비율이 하나라 이 점수는 보정(말한 비율이 실제와
   얼마나 가까운가)만 잰다.
+- 단순 규칙과 짝 비교 (AN-0014): 같은 카드에 단순 규칙이 이름 붙였을 체인도 채점한다. 조사일마다
+  (카드 적중 - 단순 규칙 적중) / 판정 수는 [-1, 1] 값이고, 이 평균의 신뢰 수열 상한이 0보다 낮으면
+  "강등"이다. 신뢰 수열은 지금까지 조건부 평균들의 평균을 덮으므로 조사일 사이 자기상관이 있어도
+  성립한다. 다만 [-1, 1] 범위만 가정해 넓다(조사일 26개에서 ±0.60). 그래서 크게 못할 때만
+  강등한다. 차이 구간은 이웃 조사일이 닮아서(AN-0014 자기상관 +0.54~0.58) 3개 조사일 이동 블록
+  부트스트랩으로 내고, 짝지은 조사일 10개 이상에서 그 상한이 0보다 낮으면 "주의"다.
+- 최근 경고 (AN-0014): 누적 평균은 성능이 바뀌면 늦게 따라간다. 최근 6개 조사일 적중률의 t 구간
+  상한이 되짚어 본 적중률보다 낮으면 "주의"다. 고정 창을 여러 번 보는 보조 경고라 잘못 울릴 수
+  있고, 그래서 강등에는 쓰지 않는다.
 """
 
 import math
@@ -34,6 +43,10 @@ TUNE_DATES = 20
 VARIANCE_PROXY = 0.25
 MIN_DATES = 10
 BOOT = 2000
+# 차이 구간의 이동 블록 길이(조사일)와 최근 경고의 창 (AN-0014)
+BLOCK = 3
+WINDOW = 6
+T_975 = {5: 2.571}  # 자유도 WINDOW - 1의 t 분포 97.5% 분위수
 
 NORMAL, WATCH, DOWNGRADED, UNSCORED = "정상", "주의", "강등", "채점 전"
 STATUS_FIELD = "status"
@@ -64,13 +77,19 @@ def mixture_boundary(v: float, rho: float, alpha: float = ALPHA) -> float:
     return math.sqrt((v + rho) * math.log((v + rho) / (alpha**2 * rho)))
 
 
-def confidence_sequence(values: list[float], alpha: float = ALPHA) -> tuple[float, float]:
-    """[0, 1] 값의 평균에 대한 95% 신뢰 수열의 지금 구간. 언제 멈춰 봐도 덮을 확률 ≥ 1 - α."""
+def confidence_sequence(
+    values: list[float], alpha: float = ALPHA, low: float = 0.0, high: float = 1.0
+) -> tuple[float, float]:
+    """[low, high] 값의 평균에 대한 95% 신뢰 수열의 지금 구간. 언제 멈춰 봐도 덮을 확률 ≥ 1 - α.
+
+    분산 대리값은 (high - low)² / 4. [0, 1]이면 1/4.
+    """
     t = len(values)
-    rho = optimal_rho(TUNE_DATES * VARIANCE_PROXY, alpha)
-    radius = mixture_boundary(t * VARIANCE_PROXY, rho, alpha) / t
+    proxy = (high - low) ** 2 / 4
+    rho = optimal_rho(TUNE_DATES * proxy, alpha)
+    radius = mixture_boundary(t * proxy, rho, alpha) / t
     mean = sum(values) / t
-    return max(0.0, mean - radius), min(1.0, mean + radius)
+    return max(low, mean - radius), min(high, mean + radius)
 
 
 def block_bootstrap(by_date: list[tuple[int, int]], seed: int = 0) -> tuple[float, float]:
@@ -84,15 +103,47 @@ def block_bootstrap(by_date: list[tuple[int, int]], seed: int = 0) -> tuple[floa
     return rates[int(0.025 * BOOT)], rates[int(0.975 * BOOT) - 1]
 
 
+def moving_block_bootstrap(
+    pairs: list[tuple[int, int, int]], length: int = BLOCK, seed: int = 0
+) -> tuple[float, float]:
+    """(카드 적중 - 단순 규칙 적중) 비율의 이동 블록 부트스트랩 95% 구간 (Künsch 1989).
+
+    pairs: (카드 맞음, 단순 규칙 맞음, 짝 판정) 조사일마다, 오래된 것부터.
+    """
+    rng = random.Random(seed)
+    n = len(pairs)
+    length = min(length, n)
+    blocks = math.ceil(n / length)
+    diffs = []
+    for _ in range(BOOT):
+        pick = []
+        for _ in range(blocks):
+            start = rng.randrange(n - length + 1)
+            pick.extend(pairs[start : start + length])
+        pick = pick[:n]
+        diffs.append(sum(h - b for h, b, _ in pick) / sum(m for _, _, m in pick))
+    diffs.sort()
+    return diffs[int(0.025 * BOOT)], diffs[int(0.975 * BOOT) - 1]
+
+
 @dataclass(frozen=True)
 class DateScore:
     day: date
     hits: int
     judged: int
+    # 단순 규칙도 채점한 카드만: 그 판정 수, 카드 맞음, 단순 규칙 맞음
+    paired: int = 0
+    paired_hits: int = 0
+    base_hits: int = 0
 
     @property
     def rate(self) -> float:
         return self.hits / self.judged
+
+    @property
+    def diff(self) -> float:
+        """이 조사일의 (카드 적중 - 단순 규칙 적중) 비율. 짝이 없으면 쓰지 않는다."""
+        return (self.paired_hits - self.base_hits) / self.paired
 
 
 @dataclass(frozen=True)
@@ -180,6 +231,54 @@ class LiveRecord:
     def downgraded(self) -> bool:
         return self.status == DOWNGRADED
 
+    @property
+    def paired_dates(self) -> list[DateScore]:
+        return [d for d in self.dates if d.paired]
+
+    @property
+    def paired(self) -> int:
+        return sum(d.paired for d in self.dates)
+
+    @property
+    def baseline_live(self) -> float | None:
+        """같은 카드에서 단순 규칙의 실제 적중률."""
+        if not self.paired:
+            return None
+        return sum(d.base_hits for d in self.dates) / self.paired
+
+    @property
+    def paired_diff(self) -> float | None:
+        """짝지은 카드에서 (카드 적중률 - 단순 규칙 적중률)."""
+        if not self.paired:
+            return None
+        return sum(d.paired_hits - d.base_hits for d in self.dates) / self.paired
+
+    @property
+    def paired_sequence(self) -> tuple[float, float] | None:
+        """조사일별 차이 평균의 95% 신뢰 수열."""
+        dates = self.paired_dates
+        if not dates:
+            return None
+        return confidence_sequence([d.diff for d in dates], low=-1.0, high=1.0)
+
+    @property
+    def paired_interval(self) -> tuple[float, float] | None:
+        """짝지은 조사일 10개 이상이면 차이의 이동 블록 부트스트랩 구간."""
+        dates = self.paired_dates
+        if len(dates) < MIN_DATES:
+            return None
+        return moving_block_bootstrap([(d.paired_hits, d.base_hits, d.paired) for d in dates])
+
+    @property
+    def recent(self) -> tuple[float, float] | None:
+        """최근 WINDOW개 조사일 적중률의 평균과 t 구간 상한. 조사일이 모자라면 None."""
+        if len(self.dates) < WINDOW:
+            return None
+        rates = [d.rate for d in self.dates[-WINDOW:]]
+        mean = sum(rates) / WINDOW
+        sd = math.sqrt(sum((r - mean) ** 2 for r in rates) / (WINDOW - 1))
+        return mean, mean + T_975[WINDOW - 1] * sd / math.sqrt(WINDOW)
+
 
 def judge_status(record: LiveRecord) -> tuple[str, str]:
     """신뢰 수열로 본 상태와 이유. 강등에서 되돌리는 판단은 하지 않는다."""
@@ -192,10 +291,28 @@ def judge_status(record: LiveRecord) -> tuple[str, str]:
             f"실제 적중률 95% 신뢰 수열 상한 {upper:.1%}가 기준선 {record.baseline:.1%}보다 낮다"
             f"(채점한 조사일 {record.briefs}개)"
         )
+    paired = record.paired_sequence
+    if paired is not None and paired[1] < 0:
+        return DOWNGRADED, (
+            f"같은 카드에서 단순 규칙과 비교한 적중률 차이의 95% 신뢰 수열 상한이 "
+            f"{paired[1] * 100:+.1f}%p로 0보다 낮다(짝지은 조사일 {len(record.paired_dates)}개)"
+        )
     if upper < record.backtest:
         return WATCH, (
             f"실제 적중률 95% 신뢰 수열 상한 {upper:.1%}가 되짚어 본 적중률 "
             f"{record.backtest:.1%}보다 낮다(채점한 조사일 {record.briefs}개)"
+        )
+    block = record.paired_interval
+    if block is not None and block[1] < 0:
+        return WATCH, (
+            f"같은 카드에서 단순 규칙과 비교한 적중률 차이의 95% 구간 상한이 "
+            f"{block[1] * 100:+.1f}%p로 0보다 낮다(짝지은 조사일 {len(record.paired_dates)}개)"
+        )
+    recent = record.recent
+    if recent is not None and recent[1] < record.backtest:
+        return WATCH, (
+            f"최근 {WINDOW}개 조사일 적중률 {recent[0]:.1%}(t 구간 상한 {recent[1]:.1%})가 "
+            f"되짚어 본 적중률 {record.backtest:.1%}보다 낮다. 보조 경고라 잘못 울릴 수 있다"
         )
     return NORMAL, ""
 
@@ -213,26 +330,35 @@ def live_records(session: Session) -> list[LiveRecord]:
     """채점한 카드로 종류마다 실제 성적과 상태를 낸다. DB에 쓰지 않는다."""
     last = _last_changes(session)
     rows = session.execute(
-        select(BriefClaim.kind, BriefClaim.survey_date, BriefClaim.hit, BriefClaim.stated_rate)
+        select(
+            BriefClaim.kind, BriefClaim.survey_date, BriefClaim.hit,
+            BriefClaim.stated_rate, BriefClaim.baseline_hit,
+        )
         .where(BriefClaim.scored_date.is_not(None), BriefClaim.hit.is_not(None))
         .order_by(BriefClaim.survey_date)
-    ).all()
+    ).all()  # fmt: skip
     out = []
     for kind in SCORED_KINDS:
         change = last.get(kind)
         since = None
         if change is not None and change.new == NORMAL and change.old == DOWNGRADED:
             since = change.changed_at.date()
-        counts: dict[date, list[int]] = defaultdict(lambda: [0, 0])
+        # 조사일마다 [맞음, 판정, 짝 판정, 짝 카드 맞음, 단순 규칙 맞음]
+        counts: dict[date, list[int]] = defaultdict(lambda: [0, 0, 0, 0, 0])
         stated = []
-        for k, day, hit, rate in rows:
+        for k, day, hit, rate, base_hit in rows:
             if k != kind or (since is not None and day <= since):
                 continue
-            counts[day][0] += int(hit)
-            counts[day][1] += 1
+            c = counts[day]
+            c[0] += int(hit)
+            c[1] += 1
+            if base_hit is not None:
+                c[2] += 1
+                c[3] += int(hit)
+                c[4] += int(base_hit)
             if rate is not None:
                 stated.append((rate, bool(hit)))
-        dates = [DateScore(day, h, n) for day, (h, n) in sorted(counts.items())]
+        dates = [DateScore(day, *c) for day, c in sorted(counts.items())]
         record = LiveRecord(kind, dates, stated, since=since)
         status, reason = judge_status(record)
         if change is not None and change.new == DOWNGRADED:
@@ -284,6 +410,22 @@ def changes(session: Session, insight: str | None = None) -> list[InsightChange]
     if insight is not None:
         query = query.where(InsightChange.insight == insight)
     return list(session.scalars(query))
+
+
+def paired_text(record: LiveRecord) -> str | None:
+    """같은 카드에서 단순 규칙과 비교한 한 줄. 짝지은 카드가 없으면 None."""
+    if not record.paired:
+        return None
+    text = (
+        f"같은 카드에 단순 규칙을 썼다면 {record.baseline_live:.1%}, "
+        f"차이 {record.paired_diff * 100:+.1f}%p(짝지은 판정 {record.paired:,}건"
+    )
+    block = record.paired_interval
+    if block is not None:
+        text += f", 95% 구간 {block[0] * 100:+.1f}~{block[1] * 100:+.1f}%p)"
+    else:
+        text += f", 조사일 {MIN_DATES}개 전이라 구간은 아직)"
+    return text
 
 
 def downgrade_text(record: LiveRecord) -> str:

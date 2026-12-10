@@ -45,6 +45,8 @@ def _live(r: track_record.LiveRecord) -> LiveOut:
         status=r.status, reason=r.reason,
         stated_rate=r.stated_rate, backtest=r.backtest, baseline=r.baseline, brier=r.brier,
         brier_baseline=r.brier_baseline, skill=r.skill,
+        paired=r.paired, baseline_live=r.baseline_live, paired_diff=r.paired_diff,
+        paired_interval=_pair(r.paired_interval), paired_sequence=_pair(r.paired_sequence),
     )  # fmt: skip
 
 

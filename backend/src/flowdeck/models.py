@@ -291,6 +291,10 @@ class BriefClaim(Base):
     # 내보낼 때 말한 적중률과 카드 목록 판 (ADR-0025 5절). 이 열이 생기기 전 카드는 None
     stated_rate: Mapped[float | None] = mapped_column(Float)
     catalog_version: Mapped[str | None] = mapped_column(String(16))
+    # 같은 상품에 단순 규칙('가장 자주 최저가였던 체인')이 이름 붙였을 체인과 그 판정 (AN-0014).
+    # 같은 카드로 짝지어 실제 기간에도 단순 규칙보다 나은지 본다. 이 열이 생기기 전 카드는 None
+    baseline_chains: Mapped[str | None] = mapped_column(Text)
+    baseline_hit: Mapped[bool | None] = mapped_column(Boolean)
 
 
 class InsightChange(Base):
