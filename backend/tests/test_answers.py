@@ -57,7 +57,8 @@ def test_item_rules_and_json():
         AnswerItem("watch", "unit_lowest", {}, {}, NOW)
     data = json.loads(answers_json(brief_answers(build_brief(sample(), CHAINS))))
     assert {"purpose_name", "insight_name", "kind", "grade", "evidence", "date"} <= set(data[0])
-    assert data[0]["purpose_name"] == "매입처"
+    assert data[0]["purpose_name"] == "대형 체인 소매가 비교"
+    assert "매입가는 답하지 않는다" in data[0]["purpose_scope"]
 
 
 def test_varied_chains_say_surveyed_stores():
