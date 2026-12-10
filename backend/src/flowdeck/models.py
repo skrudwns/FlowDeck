@@ -300,6 +300,8 @@ class PriceHike(Base):
     company: Mapped[str] = mapped_column(String(50))
     # 시행일(유통 채널마다 다르면 가장 이른 날)과 발표일(가장 이른 기사 날짜)
     effective_date: Mapped[date] = mapped_column(Date, index=True)
+    # 기사에 시행일이 날짜로 나왔나. "이달 중"처럼 어림한 날이면 False
+    effective_exact: Mapped[bool] = mapped_column(Boolean, server_default="true")
     announced_date: Mapped[date] = mapped_column(Date)
     avg_rise: Mapped[float | None] = mapped_column(Float)
     title: Mapped[str] = mapped_column(Text)

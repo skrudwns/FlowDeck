@@ -1,22 +1,22 @@
 """add price hikes
 
-Revision ID: c7208a71509b
+Revision ID: 44123f48090f
 Revises: 93056eed8186
-Create Date: 2026-12-10 23:19:56.958270
+Create Date: 2026-12-11 00:04:41.148233
 
 """
 
-from collections.abc import Sequence
+from typing import Sequence, Union
 
-import sqlalchemy as sa
 from alembic import op
+import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = "c7208a71509b"
-down_revision: str | Sequence[str] | None = "93056eed8186"
-branch_labels: str | Sequence[str] | None = None
-depends_on: str | Sequence[str] | None = None
+revision: str = "44123f48090f"
+down_revision: Union[str, Sequence[str], None] = "93056eed8186"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
@@ -27,6 +27,7 @@ def upgrade() -> None:
         sa.Column("id", sa.BigInteger(), nullable=False),
         sa.Column("company", sa.String(length=50), nullable=False),
         sa.Column("effective_date", sa.Date(), nullable=False),
+        sa.Column("effective_exact", sa.Boolean(), server_default="true", nullable=False),
         sa.Column("announced_date", sa.Date(), nullable=False),
         sa.Column("avg_rise", sa.Float(), nullable=True),
         sa.Column("title", sa.Text(), nullable=False),

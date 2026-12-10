@@ -38,7 +38,20 @@ COMPANIES: dict[str, tuple[str, ...]] = {
     "깨끗한나라": ("깨끗한나라",),
     "LG생활건강": ("LG생활건강",),
     "애경산업": ("애경산업", "애경"),
+    "동아오츠카": ("동아오츠카",),
+    # 참가격 상품은 없지만 같은 기사에 자주 같이 나오는 빵집·외식 회사. 이들 문장의 날짜가
+    # 다른 회사 발표로 붙지 않게 회사로 알아본다 (2026-08-14 "파리바게뜨 25일부터…삼립은 내달")
+    "파리바게뜨": ("파리바게뜨", "파바"),
+    "뚜레쥬르": ("뚜레쥬르", "CJ푸드빌"),
+    "던킨": ("던킨", "비알코리아"),
+    "배스킨라빈스": ("배스킨라빈스",),
+    "파파존스": ("파파존스",),
 }
+
+# 참가격 상품을 만드는 회사(빵집·외식 회사는 뺀다). 회사마다 따로 검색한다
+MAKERS: tuple[str, ...] = tuple(
+    n for n in COMPANIES if n not in ("파리바게뜨", "뚜레쥬르", "던킨", "배스킨라빈스", "파파존스")
+)
 
 # 회사 → 참가격 상품 이름에서 그 회사 상품을 알아보는 앞부분
 BRANDS: dict[str, tuple[str, ...]] = {
@@ -54,10 +67,14 @@ BRANDS: dict[str, tuple[str, ...]] = {
     "코카콜라음료": ("코카콜라",),
 }
 
-_HIKE = ("인상", "올린다", "올려", "오른다", "올렸다")
+_HIKE = ("인상", "올린다", "올려", "오른다", "올렸다", "%↑")
 _NOT_HIKE = ("인하", "내린다", "내려", "동결")
 _PRICE = ("가격", "출고가", "소비자가", "판매가")
 _EXCLUDE = ("제외", "동결", "그대로", "유지")
+# "당분간 소주 가격 안 올린다", "인상하지 않기로" (2026-12-09 하이트진로 기사)
+_NEGATION = re.compile(
+    r"안\s*올|인상하지\s*않|올리지\s*않|인상\s*(?:계획은\s*)?없|인상을?\s*보류|철회"
+)
 
 
 def clean(text: str) -> str:
@@ -73,21 +90,11 @@ def is_hike(text: str) -> bool:
         return False
     if not any(w in text for w in _HIKE):
         return False
+    # 담합 수사 기사는 과거 인상을 다루고 날짜가 수사·재판 일정이다(2026-12-11 첫 실행 오탐 4건)
+    if "담합" in text:
+        return False
     # "인하"만 있고 "인상"이 없는 기사는 뺀다
     return "인상" in text or not any(w in text for w in _NOT_HIKE)
-
-
-def company(title: str, description: str) -> str | None:
-    """제목에서 먼저 나온 회사, 없으면 본문 요약에서 먼저 나온 회사."""
-    for text in (title, description):
-        found = []
-        for name, aliases in COMPANIES.items():
-            positions = [text.find(a) for a in aliases if a in text]
-            if positions:
-                found.append((min(positions), name))
-        if found:
-            return min(found)[1]
-    return None
 
 
 def _shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
@@ -130,12 +137,37 @@ def _candidates(text: str, pub: date) -> list[date | None]:
     return out
 
 
-def effective_date(text: str, pub: date) -> date | None:
-    """시행일. '8월 1일부터', '오는 17일부터', '다음 달 1일부터', '이달 16일부터',
-    '지난 17일부터'. 여러 날짜가 나오면(마트 30일, 편의점 다음 달 1일) 가장 이른 날.
-    날짜 없이 '이달부터'처럼만 쓴 기사는 None."""
-    found = [d for d in _candidates(text, pub) if d is not None]
-    return min(found) if found else None
+def _approximate(text: str, pub: date) -> list[date]:
+    """날을 밝히지 않은 시행 시점. '이달 중'은 발표일, '1월부터'·'다음 달 중'은 그달 1일로 둔다."""
+    out = []
+    for m in re.finditer(r"(내년\s*)?(?<!\d)(\d{1,2})월\s*(?:중|부터|초|께)", text):
+        month = int(m[2])
+        if not 1 <= month <= 12:
+            continue
+        year = pub.year + 1 if m[1] or month < pub.month - 6 else pub.year
+        out.append(
+            max(date(year, month, 1), pub)
+            if year == pub.year and month == pub.month
+            else date(year, month, 1)
+        )
+    if re.search(r"(?:이달|이번\s?달)\s*(?:중|부터|안|내)", text):
+        out.append(pub)
+    if re.search(r"(?:다음\s?달|내달)\s*(?:중|부터|초)", text):
+        out.append(date(*_shift_month(pub.year, pub.month, 1), 1))
+    return out
+
+
+def effective_date(text: str, pub: date) -> tuple[date | None, bool]:
+    """시행일과 그 날이 기사에 날짜로 나왔는지.
+
+    '8월 1일부터', '오는 17일부터', '다음 달 1일부터', '이달 16일부터', '지난 17일부터'는 그날
+    (여럿이면 가장 이른 날. 마트 30일, 편의점 다음 달 1일). 날을 밝히지 않은 '이달 중',
+    '내년 1월부터'는 어림한 날과 False."""
+    exact = [d for d in _candidates(text, pub) if d is not None]
+    if exact:
+        return min(exact), True
+    rough = _approximate(text, pub)
+    return (min(rough), False) if rough else (None, False)
 
 
 def average_rise(text: str) -> float | None:
@@ -173,21 +205,66 @@ def match_goods(text: str, company_name: str, products: dict[str, str]) -> list[
     return sorted(out, key=int)
 
 
+def sentences(text: str) -> list[str]:
+    # "5.8%"의 점에서 끊지 않는다: 마침표 뒤에 빈칸이 올 때만 문장 끝으로 본다
+    return [x.strip() for x in re.split(r"(?<=[.!?])\s+|(?<=…)\s*|\n", text) if x.strip()]
+
+
+def _ordered_companies(title: str, description: str) -> list[str]:
+    """제목에서 나온 순서, 그다음 요약에서 나온 순서."""
+    order: list[str] = []
+    for text in (title, description):
+        found = []
+        for name, aliases in COMPANIES.items():
+            positions = [text.find(a) for a in aliases if a in text]
+            if positions and name not in order:
+                found.append((min(positions), name))
+        order += [name for _, name in sorted(found)]
+    return order
+
+
 def extract(item: dict) -> dict:
-    """뉴스 검색 결과 한 건 → 레코드. 인상 기사가 아니거나 못 뽑은 항목은 None."""
+    """뉴스 검색 결과 한 건 → 레코드. 인상 발표를 못 뽑은 항목은 company 등이 None.
+
+    여러 회사를 다룬 기사가 많아서(파리바게뜨 25일부터 5%…삼립은 내달 9%대) 시행일과 인상률은
+    그 회사 이름이 나온 문장에서만 뽑는다. 회사는 제목에서 먼저 나온 회사부터, 그 회사 문장에
+    인상 표현이 있고 부정("안 올린다", "인상하지 않기로")이 없는 첫 회사."""
     title, description = clean(item.get("title", "")), clean(item.get("description", ""))
     pub = published(item["pubDate"])
     text = f"{title}. {description}"
-    hike = is_hike(text)
-    effective = effective_date(text, pub.date()) if hike else None
-    return {
+    row = {
         "id": item.get("originallink") or item.get("link"),
         "published": pub.isoformat(),
         "title": title,
         "description": description,
         "link": item.get("originallink") or item.get("link"),
-        "hike": hike,
-        "company": company(title, description) if hike else None,
-        "effective": effective.isoformat() if effective else None,
-        "avg_rise": average_rise(text) if hike else None,
+        "hike": False,
+        "company": None,
+        "effective": None,
+        "effective_exact": None,
+        "avg_rise": None,
     }
+    if not is_hike(text):
+        return row
+    parts = sentences(text)
+    names = _ordered_companies(title, description)
+    for name in names:
+        # 회사가 하나뿐인 기사는 회사 이름이 없는 문장("햇반 오른다…", "이달 중 순차 적용")도
+        # 그 회사 이야기다
+        local = (
+            text
+            if len(names) == 1
+            else " ".join(x for x in parts if any(a in x for a in COMPANIES[name]))
+        )
+        if not any(w in local for w in _HIKE) or _NEGATION.search(local):
+            continue
+        effective, exact = effective_date(local, pub.date())
+        row.update(
+            hike=True,
+            company=name,
+            effective=effective.isoformat() if effective else None,
+            effective_exact=exact if effective else None,
+            avg_rise=average_rise(local),
+        )
+        break
+    return row

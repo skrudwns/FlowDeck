@@ -88,6 +88,6 @@ NAVER API HUB(NCP) 뉴스 검색으로 인상 기사를 모으고, 회사·시�
 ```bash
 uv run flowdeck records collect --job price-hike-news
 uv run flowdeck hikes import --csv ../analysis/an0011_events.csv   # AN-0011에서 손으로 모은 과거 발표
-uv run flowdeck hikes list --since 2026-07-01
+uv run flowdeck hikes list --since 2026-07-01   # 기사 1건짜리 발표는 후보로만 본다(ADR-0022)
 uv run flowdeck hikes sync   # 추출 규칙을 고친 뒤 통과한 기사 수집을 다시 묶기
 ```

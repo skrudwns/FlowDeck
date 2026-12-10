@@ -2,7 +2,7 @@
 
 네이버 개발자센터의 검색 API는 2026-07-31에 신규 신청이 끝나고 NCP NAVER API HUB로 옮겨 갔다
 (ADR-0002 돌아보기). 주소와 인증 헤더가 개발자센터와 다르다. 키는 NCP 콘솔 > NAVER API HUB >
-Application에서 받는다. 하루 한도는 25,000건이다(2026-11-24 문서). 한 번 실행에 6건만 쓴다.
+Application에서 받는다. 하루 한도는 25,000건이다(2026-11-24 문서). 한 번 실행에 40건쯤 쓴다.
 """
 
 import time
@@ -13,7 +13,7 @@ from flowdeck.records.source import FetchError
 
 URL = "https://naverapihub.apigw.ntruss.com/search/v1/news"
 DISPLAY = 100
-MAX_CALLS = 30
+MAX_CALLS = 60
 
 
 class NaverNewsClient:

@@ -17,6 +17,9 @@ from flowdeck.models import PriceHike, PriceProduct, RecordRun
 from flowdeck.records.runner import PASSED_VERDICTS
 
 SAME_WINDOW = timedelta(days=10)
+# 시행일이 기사 날짜보다 이만큼 앞서면 지난 인상을 다시 언급한 기사다. 새 발표로 만들지 않는다
+# (2026-12-04 기사가 9월 동원F&B 인상을 언급). 이미 있는 발표에 기사 주소만 더한다
+PAST_MENTION = timedelta(days=14)
 
 
 def _products(session: Session) -> dict[str, str]:
@@ -49,14 +52,18 @@ def add_articles(session: Session, rows: list[dict], run_id: int | None = None) 
             continue
         report.articles += 1
         effective = date.fromisoformat(row["effective"])
+        exact = row.get("effective_exact") is not False
         announced = datetime.fromisoformat(row["published"]).date()
         text = f"{row['title']}. {row.get('description') or ''}"
         goods = match_goods(text, row["company"], products)
         hike = _find(session, row["company"], effective)
+        if hike is None and effective < announced - PAST_MENTION:
+            continue
         if hike is None:
             hike = PriceHike(
                 company=row["company"],
                 effective_date=effective,
+                effective_exact=exact,
                 announced_date=announced,
                 avg_rise=row.get("avg_rise"),
                 title=row["title"],
@@ -75,7 +82,11 @@ def add_articles(session: Session, rows: list[dict], run_id: int | None = None) 
         hike.good_ids = sorted(set(hike.good_ids or []) | set(goods), key=int)
         if announced < hike.announced_date:
             hike.announced_date, hike.title = announced, row["title"]
-        hike.effective_date = min(hike.effective_date, effective)
+        # 날짜가 나온 기사가 어림한 날보다 우선한다
+        if exact and not hike.effective_exact:
+            hike.effective_date, hike.effective_exact = effective, True
+        elif exact == hike.effective_exact:
+            hike.effective_date = min(hike.effective_date, effective)
         if hike.avg_rise is None:
             hike.avg_rise = row.get("avg_rise")
         report.updated += 1

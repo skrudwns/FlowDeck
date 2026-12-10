@@ -7,8 +7,8 @@ import pytest
 from flowdeck.hikes import store
 from flowdeck.hikes.client import NaverNewsClient
 from flowdeck.hikes.extract import (
+    MAKERS,
     average_rise,
-    company,
     effective_date,
     extract,
     is_hike,
@@ -36,10 +36,41 @@ def test_is_hike_and_company():
     assert is_hike("농심, 다음 달 1일부터 새우깡 출고가 인상")
     assert not is_hike("라면값 내린다…농심 신라면 가격 인하")
     assert not is_hike("농심 신제품 출시")
-    assert company("<b>농심</b> 이어 오뚜기도 인상", "") == "농심"
-    assert company("식품업계 줄인상", "롯데칠성음료와 롯데웰푸드가") == "롯데칠성음료"
+    assert not is_hike("공정위, CJ·대상 등 5곳 가격 담합 조사…내년 2월부터 인상분 환수")
+    assert extract(item("<b>농심</b> 이어 오뚜기도 가격 인상", ""))["company"] == "농심"
+    row = extract(item("식품업계 가격 줄인상", "롯데칠성음료와 롯데웰푸드가 출고가를 올린다."))
+    assert row["company"] == "롯데칠성음료"
     # "인상 대상은"의 대상은 회사가 아니다
-    assert company("가격 인상", "인상 대상은 27개 품목") is None
+    assert extract(item("가격 인상", "인상 대상은 27개 품목"))["company"] is None
+
+
+def test_extract_reads_each_company_sentence():
+    """2026-12-11 첫 실제 호출에서 본 기사들. 여러 회사를 다룬 기사에서 날짜와 인상률이
+    다른 회사로 새지 않아야 한다."""
+    pub = "Fri, 14 Aug 2026 10:00:00 +0900"
+    row = extract(item(
+        "파리바게뜨 25일부터 평균 5% 인상…삼립은 내달 9%대 올려",
+        "파리바게뜨는 오는 25일부터 127종 가격을 평균 5.0% 인상한다. "
+        "삼립도 다음 달 1일부터 빵 59종의 가격을 평균 9.4% 올릴 예정이다.",
+        pub=pub,
+    ))  # fmt: skip
+    assert row["company"] == "파리바게뜨" and row["effective"] == "2026-08-25"
+    assert row["avg_rise"] == 0.05
+    # "당분간 안 올린다"는 인상 발표가 아니다
+    row = extract(item(
+        "하이트진로, 당분간 소주 가격 안 올린다",
+        "하이트진로는 당분간 소주 출고가를 인상하지 않기로 했다고 밝혔다.",
+        pub="Wed, 09 Dec 2026 10:00:00 +0900",
+    ))  # fmt: skip
+    assert row["company"] is None
+    # 날을 밝히지 않은 "이달 중 순차 적용"은 발표일로 어림한다
+    row = extract(item(
+        "빙그레, 요플레·투게더 등 출고가 최대 9.7% 인상",
+        "인상된 가격은 이달 중 유통채널과의 협의를 거쳐 순차적으로 적용된다.",
+        pub="Tue, 01 Dec 2026 10:00:00 +0900",
+    ))  # fmt: skip
+    assert row["company"] == "빙그레"
+    assert (row["effective"], row["effective_exact"]) == ("2026-12-01", False)
 
 
 @pytest.mark.parametrize(
@@ -54,7 +85,9 @@ def test_is_hike_and_company():
         ("지난 17일부터 인상했다", date(2025, 3, 25), date(2025, 3, 17)),
         ("지난 28일부터 인상", date(2025, 3, 3), date(2025, 2, 28)),
         ("1월 2일부터 인상", date(2026, 12, 20), date(2027, 1, 2)),
-        ("이달부터 인상", date(2026, 7, 24), None),
+        ("이달부터 인상", date(2026, 7, 24), (date(2026, 7, 24), False)),
+        ("내년 1월부터 평균 5.2% 인상", date(2026, 12, 1), (date(2027, 1, 1), False)),
+        ("가격을 올린다", date(2026, 7, 24), (None, False)),
         (
             "대형마트는 오는 30일부터, 편의점은 다음 달 1일부터",
             date(2026, 7, 16),
@@ -64,6 +97,8 @@ def test_is_hike_and_company():
     ],
 )
 def test_effective_date(text, pub, expected):
+    if not isinstance(expected, tuple):
+        expected = (expected, True)
     assert effective_date(text, pub) == expected
 
 
@@ -118,8 +153,8 @@ def test_client_and_source():
         "id", "secret", transport=httpx.MockTransport(handler), delay_seconds=0
     )
     rows = hike_source(client).fetch()
-    # 검색어 3개 × 2쪽, 같은 주소는 한 번만
-    assert client.calls == 6 and len(calls) == 6
+    # 검색어 3개 × 2쪽 + 회사마다 1쪽, 같은 주소는 한 번만
+    assert client.calls == 6 + len(MAKERS) == len(calls)
     assert {r["link"] for r in rows} == {"https://n/1", "https://n/101"}
 
 
