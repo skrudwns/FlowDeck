@@ -24,6 +24,8 @@ DATA_SOURCES = {
 # AN-0010이 잰 자료 (Neon 관측 테이블)
 AN0010_PERIOD = "2024-11-08 ~ 2026-11-20 조사일 48개"
 STORES = "체인마다 점포 1~2곳(12곳)만 본다. 점포마다 가격이 다른 롯데슈퍼·농협은 대표성이 약하다"
+# 점포마다 가격이 다른 체인 (AN-0003). 이 체인을 이름 붙인 답은 "조사한 점포 기준"이라고 적는다
+VARIED_CHAINS = ("롯데슈퍼", "농협")
 GAP = "조사가 대체로 2주 간격이라 그 사이의 짧은 할인은 보이지 않는다"
 
 # 질문 틀 (ADR-0021). 키 → 사람이 읽는 이름
@@ -68,6 +70,11 @@ class Insight:
     dates: int | None = None
     # 기준선보다 낫지 않은 예측: 적중률을 쓰지 않고 관측 사실로만 쓴다
     observation_only: bool = False
+    # 공동 1위를 맞음으로 치는 카드: 맞은 것 중 공동 1위 비중과,
+    # 공동 1위를 틀림으로 칠 때의 적중률·기준선 (AN-0014)
+    tie_share: float | None = None
+    strict_rate: float | None = None
+    strict_baseline: float | None = None
     # 아래는 근거 카드 (ADR-0025 1절)
     question: str = ""  # 무엇에 답하나, 한 문장
     rule: str = ""  # 어떻게 쟀나: 판정 규칙 또는 계산
@@ -98,13 +105,22 @@ class Insight:
             f"지난 2년 자료로 되짚어 보면 다음 조사에도 {self.rate:.1%}가 맞았다{span}. "
             f"{self.baseline_rule}은 {self.baseline:.1%}"
         )
+        if self.tie_share is not None:
+            text += ". " + self.tie_text()
         if self.grade == "weak":
             text = f"근거 약함(판정 {self.judged}건, 조사일 {self.dates}개). " + text
         return text
 
+    def tie_text(self) -> str:
+        """공동 1위를 맞음으로 친다는 조건과 그 비중."""
+        return (
+            f"가장 싸거나 같은 값이면 맞음으로 쳤다. 맞은 것의 {self.tie_share:.0%}는 공동 1위였고,"
+            f" 빼면 {self.strict_rate:.1%}(단순 규칙 {self.strict_baseline:.1%})"
+        )
+
 
 # 카드 목록 판. 적중률·규칙을 바꾸면 올린다. 내보낸 카드마다 남긴다 (ADR-0025 5절)
-CATALOG_VERSION = "2026-12-11"
+CATALOG_VERSION = "2026-12-12"
 
 CATALOG: dict[str, Insight] = {
     i.key: i
@@ -114,7 +130,8 @@ CATALOG: dict[str, Insight] = {
             answers=("sourcing",), requires="이번·이전 조사 모두 체인 3곳 이상",
             rate=0.847, low=0.831, high=0.861,
             baseline=0.746, baseline_rule="'그 상품에서 가장 자주 최저가였던 체인'이라고 찍는 규칙",
-            grade="verified", judged=11942, dates=46, source="AN-0008, AN-0010",
+            grade="verified", judged=11942, dates=46, source="AN-0008, AN-0010, AN-0014",
+            tie_share=0.295, strict_rate=0.597, strict_baseline=0.504,
             question="두 조사 연속 가장 쌌던 체인이 다음 조사에도 가장 쌀까",
             rule="다음 조사일에 체인 3곳 이상 가격이 있을 때, 이름 붙인 체인이"
             " 다음 조사에도 가장 싸면 맞음(공동 1위 인정)",
@@ -126,7 +143,8 @@ CATALOG: dict[str, Insight] = {
             answers=("sourcing",), requires="이번 조사 체인 3곳 이상",
             rate=0.754, low=0.736, high=0.772,
             baseline=0.674, baseline_rule="'그 상품에서 가장 자주 최저가였던 체인'이라고 찍는 규칙",
-            grade="verified", judged=16780, dates=47, source="AN-0008, AN-0010",
+            grade="verified", judged=16780, dates=47, source="AN-0008, AN-0010, AN-0014",
+            tie_share=0.266, strict_rate=0.553, strict_baseline=0.476,
             question="이번 조사에서 가장 싼 체인이 다음 조사에도 가장 쌀까",
             rule="다음 조사일에 체인 3곳 이상 가격이 있을 때, 이름 붙인 체인이"
             " 다음 조사에도 가장 싸면 맞음(공동 1위 인정)",
@@ -138,7 +156,8 @@ CATALOG: dict[str, Insight] = {
             answers=("substitute",), requires="같은 분류·같은 기준량 상품 3개 이상",
             rate=0.814, low=0.794, high=0.835,
             baseline=0.744, baseline_rule="'그 분류에서 가장 자주 최저였던 상품'이라고 찍는 규칙",
-            grade="verified", judged=2881, dates=47, source="AN-0009, AN-0010",
+            grade="verified", judged=2881, dates=47, source="AN-0009, AN-0010, AN-0014",
+            tie_share=0.080, strict_rate=0.749, strict_baseline=0.679,
             question="같은 분류에서 단위가격이 가장 싼 상품이 다음 조사에도 가장 쌀까",
             rule="같은 분류·같은 기준량 상품 3개 이상일 때, 다음 조사에도 단위가격 최저면 맞음"
             "(공동 1위 인정)",

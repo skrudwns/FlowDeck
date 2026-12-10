@@ -4,6 +4,7 @@ from sqlalchemy import select
 
 from flowdeck.brief import scoring, track_record
 from flowdeck.brief.cards import build_brief
+from flowdeck.brief.catalog import CATALOG_VERSION
 from flowdeck.brief.render import render_markdown
 from flowdeck.brief.scoring import judge
 from flowdeck.brief.track_record import LiveRecord
@@ -81,7 +82,10 @@ def test_record_score_and_live_rates(session_factory):
         stated = {
             (c.kind, c.stated_rate, c.catalog_version) for c in session.scalars(select(BriefClaim))
         }
-        assert stated == {("confirmed", 0.847, "2026-12-11"), ("current", 0.754, "2026-12-11")}
+        assert stated == {
+            ("confirmed", 0.847, CATALOG_VERSION),
+            ("current", 0.754, CATALOG_VERSION),
+        }
         assert abs(rates["confirmed"].brier - (1 - 0.847) ** 2) < 1e-9
         assert abs(rates["confirmed"].brier_baseline - (1 - 0.746) ** 2) < 1e-9
 
