@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    PrimaryKeyConstraint,
     SmallInteger,
     String,
     Text,
@@ -288,3 +289,26 @@ class BriefClaim(Base):
     scored_date: Mapped[date | None] = mapped_column(Date)
     # True/False. 채점했지만 판정할 수 없으면(체인 가격이 빠짐) None
     hit: Mapped[bool | None] = mapped_column(Boolean)
+
+
+class CostSeries(Base):
+    """원가 지표 월별 시계열 (ADR-0024). (출처, 계열, 월)마다 한 행.
+
+    출처: worldbank(원자재 가격, 달러), ecos(환율, 소비자·수입·생산자물가지수).
+    계열: World Bank는 원자재 이름, ECOS는 "통계표:항목코드".
+    """
+
+    __tablename__ = "cost_series"
+    __table_args__ = (PrimaryKeyConstraint("source", "series", "period"),)
+
+    source: Mapped[str] = mapped_column(String(20))
+    series: Mapped[str] = mapped_column(String(80))
+    # 그달 1일
+    period: Mapped[date] = mapped_column(Date)
+    name: Mapped[str] = mapped_column(Text)
+    unit: Mapped[str | None] = mapped_column(String(40))
+    value: Mapped[float] = mapped_column(Float)
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("record_runs.id", ondelete="SET NULL"))
+    # run(레코드 실행) 또는 backfill(처음 채워 넣기)
+    origin: Mapped[str] = mapped_column(String(20))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

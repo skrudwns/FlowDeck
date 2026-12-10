@@ -9,6 +9,10 @@ uv run flowdeck records collect --job mockshop-list --mockshop-url http://127.0.
 uv run flowdeck records show --job mockshop-list
 uv run flowdeck records accept 42   # 격리된 실행을 받아들이고 건수 기준을 새로 잡기
 uv run flowdeck records collect --job chamgagyeok-prices   # 새 조사일이 없으면 건너뜀
+uv run flowdeck records collect --job cost-worldbank   # World Bank 원자재 월별 가격 (ADR-0024)
+uv run flowdeck records collect --job cost-ecos        # ECOS 환율·물가지수 (ECOS_KEY 필요)
+uv run flowdeck costs backfill --since 2000-01-01      # 원가 지표 이력 한 번 채워 넣기
+uv run flowdeck costs status
 uv run flowdeck brief --out brief.md --csv brief.csv --keyword 라면 우유
 uv run flowdeck chamgagyeok backfill --since 2024-11-01   # 이력 한 번 채워 넣기 (ADR-0018)
 uv run flowdeck chamgagyeok sync     # 통과한 실행을 관측 테이블로 다시 옮기기
@@ -39,6 +43,9 @@ from flowdeck.chamgagyeok.records import chamgagyeok_source, recent_survey_dates
 from flowdeck.collector import run_collection
 from flowdeck.config import get_settings
 from flowdeck.control import ControlError, add_danawa_product, set_product_active
+from flowdeck.costs import ecos, worldbank
+from flowdeck.costs import store as cost_store
+from flowdeck.costs.records import ECOS_JOB, WORLDBANK_JOB, ecos_source, worldbank_source
 from flowdeck.danawa import SOURCE, danawa_source
 from flowdeck.danawa.client import DanawaClient
 from flowdeck.db import make_engine, make_session_factory
@@ -83,7 +90,9 @@ def main(argv: list[str] | None = None) -> int:
     ).add_subparsers(dest="action", required=True)
     records_collect = records.add_parser("collect", help="레코드 작업 한 번 실행")
     records_collect.add_argument(
-        "--job", choices=[MOCKSHOP_LIST, CHAMGAGYEOK], default=MOCKSHOP_LIST
+        "--job",
+        choices=[MOCKSHOP_LIST, CHAMGAGYEOK, WORLDBANK_JOB, ECOS_JOB],
+        default=MOCKSHOP_LIST,
     )
     records_collect.add_argument("--trigger", choices=["schedule", "manual"], default="manual")
     records_collect.add_argument(
@@ -91,7 +100,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     records_collect.add_argument("--delay", type=float, default=3.0, help="요청 사이 간격(초)")
     records_show = records.add_parser("show", help="마지막 통과 실행의 레코드")
-    records_show.add_argument("--job", choices=[MOCKSHOP_LIST, CHAMGAGYEOK], default=MOCKSHOP_LIST)
+    records_show.add_argument(
+        "--job",
+        choices=[MOCKSHOP_LIST, CHAMGAGYEOK, WORLDBANK_JOB, ECOS_JOB],
+        default=MOCKSHOP_LIST,
+    )
     records_accept = records.add_parser(
         "accept", help="격리된 실행을 확인하고 받아들이기. 그 실행부터 건수 기준을 새로 잡는다"
     )
@@ -108,6 +121,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     cg.add_parser("sync", help="통과한 참가격 실행을 관측 테이블로 다시 옮기기")
     cg.add_parser("status", help="관측 테이블 요약")
+
+    costs = commands.add_parser(
+        "costs", help="원가 지표 시계열: 이력 채워 넣기, 다시 옮기기 (ADR-0024)"
+    ).add_subparsers(dest="action", required=True)
+    costs_backfill = costs.add_parser("backfill", help="World Bank와 ECOS 이력을 한 번에 채워 넣기")
+    costs_backfill.add_argument("--since", type=date.fromisoformat, required=True)
+    costs.add_parser("sync", help="통과한 원가 지표 실행을 시계열 테이블로 다시 옮기기")
+    costs.add_parser("status", help="원가 지표 시계열 요약")
 
     brief = commands.add_parser(
         "brief", help="참가격 마지막 통과 실행으로 생필품 가격 브리프 만들기 (AN-0008)"
@@ -169,6 +190,8 @@ def main(argv: list[str] | None = None) -> int:
             return _records_accept(session_factory, args.run_id)
         if args.job == CHAMGAGYEOK:
             return _chamgagyeok_collect(session_factory, args.trigger)
+        if args.job in (WORLDBANK_JOB, ECOS_JOB):
+            return _costs_collect(session_factory, args.job, args.trigger)
         client = MockShopClient(args.mockshop_url, delay_seconds=args.delay)
         try:
             return _records_collect(session_factory, mockshop_list_source(client), args.trigger)
@@ -176,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
             client.close()
     if args.command == "chamgagyeok":
         return _chamgagyeok(session_factory, args)
+    if args.command == "costs":
+        return _costs(session_factory, args)
     if args.command == "brief":
         return _brief(
             session_factory,
@@ -301,6 +326,72 @@ def _records_accept(session_factory, run_id: int) -> int:
         print(f"run {run.id} {run.job}: 받아들임. {run.record_count}건부터 건수 기준을 새로 잡는다")
         if run.job == CHAMGAGYEOK:
             print(f"관측 테이블로 옮김: {observations.sync_run(session, run)}건")
+        if run.job in (WORLDBANK_JOB, ECOS_JOB):
+            print(f"원가 지표 테이블로 옮김: {cost_store.sync_run(session, run)}건")
+    return 0
+
+
+def _ecos_client() -> ecos.EcosClient | None:
+    key = get_settings().ecos_key
+    return ecos.EcosClient(key.get_secret_value()) if key else None
+
+
+def _costs_collect(session_factory, job: str, trigger: str) -> int:
+    client = None
+    if job == ECOS_JOB:
+        client = _ecos_client()
+        if client is None:
+            print("ECOS_KEY가 없음", file=sys.stderr)
+            return 1
+        source = ecos_source(client)
+    else:
+        source = worldbank_source()
+    try:
+        code = _records_collect(session_factory, source, trigger)
+        with session_factory() as session:
+            run = session.scalars(
+                select(RecordRun).where(RecordRun.job == job).order_by(RecordRun.id.desc())
+            ).first()
+            if run is not None:
+                print(f"원가 지표 테이블로 옮김: {cost_store.sync_run(session, run)}건")
+        return code
+    finally:
+        if client is not None:
+            print(f"ECOS 요청 {client.calls}건")
+            client.close()
+
+
+def _costs(session_factory, args) -> int:
+    if args.action == "status":
+        with session_factory() as session:
+            print(cost_store.summary(session))
+        return 0
+    if args.action == "sync":
+        with session_factory() as session:
+            print(f"옮김: {cost_store.sync_all(session)}건")
+            print(cost_store.summary(session))
+        return 0
+    since = args.since.replace(day=1)
+    rows = worldbank.fetch_monthly(since)
+    client = _ecos_client()
+    if client is None:
+        print("ECOS_KEY가 없어서 World Bank만 채워 넣음", file=sys.stderr)
+    else:
+        try:
+            # 한 번에 너무 많이 받지 않게 10년씩 나눈다
+            start = since
+            while start <= date.today():
+                end = min(date(start.year + 9, 12, 1), date.today())
+                rows += ecos.fetch_tables(client, start, end)
+                start = date(start.year + 10, 1, 1)
+        finally:
+            print(f"ECOS 요청 {client.calls}건")
+            client.close()
+    with session_factory() as session:
+        count = cost_store.write_rows(session, rows, None, "backfill")
+        session.commit()
+        print(f"넣음: {count}건")
+        print(cost_store.summary(session))
     return 0
 
 

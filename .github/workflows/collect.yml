@@ -7,6 +7,7 @@ name: 가격 수집
 # 포털 제어와 스케줄러: docs/adr/0011-portal-control-and-scheduler.md
 # 한 job으로 돌리는 이유: docs/adr/0012-collect-single-job.md
 # 참가격 수집과 생필품 가격 브리프: docs/adr/0017-price-brief.md
+# 원가 지표 수집: docs/adr/0024-cost-series.md
 #
 # GitHub Actions 예약 실행(schedule)은 이 저장소에서 돌지 않았다 (TS-0003).
 # 그래서 외부 cron 서비스가 매시 17분에 GitHub API로 workflow_dispatch를 호출한다 (ADR-0006).
@@ -26,6 +27,10 @@ on:
         default: manual
       price_brief:
         description: 참가격 수집과 가격 브리프를 시각과 상관없이 실행 (ADR-0017)
+        type: boolean
+        default: false
+      cost_signals:
+        description: 원가 지표(World Bank, ECOS) 수집을 요일·시각과 상관없이 실행 (ADR-0024)
         type: boolean
         default: false
 
@@ -146,3 +151,38 @@ jobs:
           path: ${{ runner.temp }}/brief/
           retention-days: 30
           if-no-files-found: ignore
+
+      # 원가 지표 (ADR-0024). 월별 자료라 주 1회(월요일 한국 시간 09시 호출)만 받는다.
+      # World Bank는 인증키가 필요 없고, ECOS는 ECOS_KEY가 없으면 건너뛴다.
+      # 참가격·브리프와 떨어진 작업이라 always()로 앞 단계가 실패해도 돈다
+      - name: 원가 지표 수집 여부
+        id: costs
+        if: always()
+        env:
+          COST_SIGNALS: ${{ inputs.cost_signals }}
+        run: |
+          if [ "$COST_SIGNALS" = true ]; then
+            echo "trigger=manual" >> "$GITHUB_OUTPUT"
+          elif [ "$(TZ=Asia/Seoul date +%u%H)" = 109 ]; then
+            echo "trigger=schedule" >> "$GITHUB_OUTPUT"
+          else
+            echo "월요일 09시 호출이 아니라 건너뜀"
+          fi
+
+      - name: World Bank 원자재 가격 수집
+        if: always() && steps.costs.outputs.trigger != ''
+        env:
+          TRIGGER: ${{ steps.costs.outputs.trigger }}
+        run: uv run flowdeck records collect --job cost-worldbank --trigger "$TRIGGER"
+
+      - name: ECOS 환율·물가지수 수집
+        if: always() && steps.costs.outputs.trigger != ''
+        env:
+          ECOS_KEY: ${{ secrets.ECOS_KEY }}
+          TRIGGER: ${{ steps.costs.outputs.trigger }}
+        run: |
+          if [ -z "$ECOS_KEY" ]; then
+            echo "ECOS_KEY가 없어서 건너뜀"
+            exit 0
+          fi
+          uv run flowdeck records collect --job cost-ecos --trigger "$TRIGGER"
