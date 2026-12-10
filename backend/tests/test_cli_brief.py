@@ -60,3 +60,16 @@ def test_status_and_sync_commands(session_factory, capsys):
     assert cli._chamgagyeok(session_factory, args) == 0
     out = capsys.readouterr().out
     assert "옮김: 6건" in out and "조사일 2개 (2026-11-20 ~ 2026-12-04)" in out
+
+
+def test_brief_record_keeps_claims_once(session_factory, tmp_path, capsys):
+    store(session_factory)
+    out = tmp_path / "brief.md"
+    assert cli._brief(session_factory, out, None, [], [], record=True) == 0
+    assert cli._brief(session_factory, out, None, [], [], record=True) == 0
+    lines = [x for x in capsys.readouterr().out.splitlines() if x.startswith("지난 카드")]
+    assert lines == [
+        "지난 카드 채점 0건, 이번 카드 새로 남김 2건",
+        "지난 카드 채점 0건, 이번 카드 새로 남김 0건",
+    ]
+    assert "아직 채점한 브리프가 없다" in out.read_text(encoding="utf-8")

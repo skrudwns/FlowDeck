@@ -26,6 +26,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
+from flowdeck.brief import scoring
 from flowdeck.brief.cards import build_brief
 from flowdeck.brief.render import render_csv, render_markdown
 from flowdeck.chamgagyeok import observations
@@ -114,6 +115,11 @@ def main(argv: list[str] | None = None) -> int:
     brief.add_argument("--csv", type=Path, help="상품 전체 표 (CSV)")
     brief.add_argument("--keyword", nargs="*", default=[], help="관심 상품 이름·분류 검색어")
     brief.add_argument("--good", nargs="*", default=[], help="관심 상품 goodId")
+    brief.add_argument(
+        "--record",
+        action="store_true",
+        help="카드를 남기고 지난 카드를 채점한다 (ADR-0020). 정기 실행에서만 켠다",
+    )
 
     plan_cmd = commands.add_parser(
         "plan", help="이번 호출에서 돌 작업 정하기 (수집 워크플로 첫 단계, ADR-0011)"
@@ -167,7 +173,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "chamgagyeok":
         return _chamgagyeok(session_factory, args)
     if args.command == "brief":
-        return _brief(session_factory, args.out, args.csv, args.keyword, args.good)
+        return _brief(
+            session_factory, args.out, args.csv, args.keyword, args.good, record=args.record
+        )
     if args.action == "add":
         return _add(session_factory, args.pcodes)
     if args.action == "deactivate":
@@ -349,7 +357,12 @@ def _chamgagyeok(session_factory, args) -> int:
 
 
 def _brief(
-    session_factory, out: Path, csv_path: Path | None, keywords: list[str], goods: list[str]
+    session_factory,
+    out: Path,
+    csv_path: Path | None,
+    keywords: list[str],
+    goods: list[str],
+    record: bool = False,
 ) -> int:
     with session_factory() as session:
         # 카드는 마지막 두 조사일, 평소 가격은 최근 REGULAR_WINDOW번 조사로 본다 (ADR-0019)
@@ -358,8 +371,14 @@ def _brief(
             print("관측 테이블이 비어 있음", file=sys.stderr)
             return 1
         label = f"관측 테이블 ({observations.summary(session)})"
-    brief = build_brief(rows, CHAMGAGYEOK_CHAINS)
-    out.write_text(render_markdown(brief, label, keywords, goods), encoding="utf-8")
+        brief = build_brief(rows, CHAMGAGYEOK_CHAINS)
+        if record:
+            scored = scoring.score_claims(session, CHAMGAGYEOK_CHAINS)
+            recorded = scoring.record_claims(session, brief)
+            session.commit()
+            print(f"지난 카드 채점 {scored}건, 이번 카드 새로 남김 {recorded}건")
+        live = scoring.live_rates(session)
+    out.write_text(render_markdown(brief, label, keywords, goods, live=live), encoding="utf-8")
     print(f"저장: {out} (상품 {len(brief.cards)}개, 조사일 {brief.date})")
     if csv_path:
         csv_path.write_text(render_csv(brief), encoding="utf-8")

@@ -4,6 +4,7 @@ import csv
 import io
 
 from flowdeck.brief.cards import CONFIRMED_HIT_RATE, CURRENT_HIT_RATE, Brief, ProductCard
+from flowdeck.brief.scoring import WARN_GAP, LiveRate
 from flowdeck.chamgagyeok.derive import REGULAR_WINDOW
 
 TOP = 20
@@ -88,11 +89,43 @@ def _unit_ranking(brief: Brief, picked: list[ProductCard], top: int = 5) -> list
     return lines
 
 
+KIND_NAMES = {"confirmed": "확인됨", "current": "이번 조사"}
+
+
+def _live_section(live: list[LiveRate] | None) -> list[str]:
+    """실제로 내보낸 카드를 다음 조사일로 채점한 결과 (ADR-0020)."""
+    if live is None:
+        return []
+    lines = ["## 지난 브리프는 맞았나", ""]
+    if not any(r.judged for r in live):
+        lines += ["아직 채점한 브리프가 없다. 다음 조사일 자료가 들어오면 채점한다.", ""]
+        return lines
+    lines += [
+        "지난 브리프의 카드를 다음 조사일 가격으로 채점했다.",
+        "",
+        "| 카드 | 채점한 브리프 | 맞음 | 과거 자료 백테스트 |",
+        "|---|---|---|---|",
+    ]
+    for r in live:
+        rate = "-" if r.rate is None else f"{r.hits:,}/{r.judged:,} ({r.rate:.1%})"
+        lines.append(f"| {KIND_NAMES[r.kind]} | {r.briefs}회 | {rate} | {r.backtest:.1%} |")
+    for r in live:
+        if r.warning:
+            lines.append("")
+            lines.append(
+                f"**주의**: {KIND_NAMES[r.kind]} 카드의 실제 적중률이 백테스트보다 "
+                f"{WARN_GAP:.0%}p 넘게 낮다. 카드를 그대로 믿기 전에 기준을 다시 봐야 한다."
+            )
+    lines.append("")
+    return lines
+
+
 def render_markdown(
     brief: Brief,
     run_label: str,
     keywords: list[str] | None = None,
     goods: list[str] | None = None,
+    live: list[LiveRate] | None = None,
 ) -> str:
     keywords, goods = keywords or [], goods or []
     cards = brief.cards
@@ -115,6 +148,7 @@ def render_markdown(
         "가장 자주 나온 값. 세일인지 판정하지 않는다.",
         "- 가격 범위와 차이는 조사일의 관측값이다. 앞으로 어떻게 될지 말하지 않는다.",
         "",
+        *_live_section(live),
         "## 체인별 가장 싼 상품 수",
         "",
         "| 체인 | 확인됨 | 이번 조사 |",
