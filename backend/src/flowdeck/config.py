@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     records_healthcheck_url: SecretStr | None = None
     # 참가격 Open API 인증키 (공공데이터포털 15158701). chamgagyeok-prices 작업에서 쓴다
     data_go_kr_key: SecretStr | None = None
-    # 네이버 개발자센터 검색 API (뉴스). price-hike-news 작업에서 쓴다 (ADR-0022)
+    # NAVER API HUB(NCP) 뉴스 검색 Client ID/Secret. price-hike-news 작업에서 쓴다 (ADR-0022)
     naver_client_id: SecretStr | None = None
     naver_client_secret: SecretStr | None = None
 

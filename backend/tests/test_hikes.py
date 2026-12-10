@@ -106,7 +106,9 @@ def test_client_and_source():
 
     def handler(request):
         calls.append(request)
-        assert request.headers["X-Naver-Client-Id"] == "id"
+        assert request.url.host == "naverapihub.apigw.ntruss.com"
+        assert request.headers["X-NCP-APIGW-API-KEY-ID"] == "id"
+        assert request.headers["X-NCP-APIGW-API-KEY"] == "secret"
         assert request.url.params["sort"] == "date"
         start = int(request.url.params["start"])
         items = [item("농심, 8월 1일부터 출고가 인상", "평균 5.8% 인상", link=f"https://n/{start}")]
@@ -130,6 +132,11 @@ def test_client_errors():
     )
     with pytest.raises(FetchError, match="401"):
         client.search("x")
+    limited = NaverNewsClient(
+        "id", "s", transport=httpx.MockTransport(lambda r: httpx.Response(429)), delay_seconds=0
+    )
+    with pytest.raises(FetchError, match="한도"):
+        limited.search("x")
     capped = NaverNewsClient(
         "id",
         "s",

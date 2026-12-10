@@ -83,7 +83,7 @@ uv run pytest
 
 ## 제조사 인상 발표 (ADR-0022)
 
-네이버 검색 API(뉴스)로 인상 기사를 모으고, 회사·시행일·평균 인상률을 규칙으로 뽑아 발표(`price_hikes`)로 묶는다. `.env`에 `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`이 필요하다.
+NAVER API HUB(NCP) 뉴스 검색으로 인상 기사를 모으고, 회사·시행일·평균 인상률을 규칙으로 뽑아 발표(`price_hikes`)로 묶는다. `.env`에 HUB Application의 Client ID/Secret을 `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`으로 넣는다.
 
 ```bash
 uv run flowdeck records collect --job price-hike-news
