@@ -1,10 +1,13 @@
-"""수집 데이터와 제어 테이블. 구조와 이유는 docs/adr/0005, 0010, 0011, 0015."""
+"""수집 데이터와 제어 테이블. 구조와 이유는 docs/adr/0005, 0010, 0011, 0015, 0018."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
+    Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -217,3 +220,47 @@ class RecordIncident(Base):
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # recovered (연속 통과) / accepted (사람이 받아들임)
     closed_by: Mapped[str | None] = mapped_column(String(20))
+
+
+class PriceObservation(Base):
+    """참가격 가격 관측. (조사일, 점포, 상품)마다 한 행 (ADR-0018).
+
+    레코드 실행은 실행마다 최근 조사일 두 개를 겹쳐 담는다. 통과한 실행(과 처음 한 번 채워 넣은
+    이력)을 여기에 합쳐 중복 없는 시계열로 둔다. 같은 관측이 다시 오면 나중 것으로 바꾼다.
+    """
+
+    __tablename__ = "price_observations"
+    __table_args__ = (
+        UniqueConstraint("survey_date", "store_id", "good_id"),
+        Index("ix_price_observations_good_date", "good_id", "survey_date"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    survey_date: Mapped[date] = mapped_column(Date, index=True)
+    store_id: Mapped[str] = mapped_column(String(20))
+    chain: Mapped[str] = mapped_column(String(40))
+    good_id: Mapped[str] = mapped_column(String(20))
+    price: Mapped[int] = mapped_column(Integer)
+    # 세일 표기. None은 빈칸(모름)
+    sale: Mapped[bool | None] = mapped_column(Boolean)
+    # 이 값을 마지막으로 쓴 레코드 실행. 처음 채워 넣은 이력은 None
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("record_runs.id", ondelete="SET NULL"))
+    # run / backfill
+    origin: Mapped[str] = mapped_column(String(20))
+
+
+class PriceProduct(Base):
+    """참가격 상품 정보. 이름, 분류, 용량 (ADR-0018)."""
+
+    __tablename__ = "price_products"
+
+    good_id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(Text)
+    # 총 용량과 단위 (예: 1000, G). 단위가격 계산에 쓴다
+    total_amount: Mapped[float | None] = mapped_column(Float)
+    total_unit: Mapped[str | None] = mapped_column(String(10))
+    # 참가격이 단위가격을 매기는 기준 (예: 100, G)
+    base_amount: Mapped[float | None] = mapped_column(Float)
+    base_unit: Mapped[str | None] = mapped_column(String(10))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

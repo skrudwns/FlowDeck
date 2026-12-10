@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from flowdeck import cli
+from flowdeck.chamgagyeok import observations
 from flowdeck.chamgagyeok.records import CHAINS, JOB
 from flowdeck.records.runner import run_records
 from flowdeck.records.source import Field, RecordSource
@@ -15,6 +16,7 @@ def price_rows():
             rows.append(
                 {
                     "id": f"{day}:{i}:1",
+                    "store_id": str(i),
                     "date": day,
                     "chain": chain,
                     "good_id": "1",
@@ -32,7 +34,10 @@ def store(session_factory):
         fields=(Field("date"), Field("chain"), Field("good_id"), Field("price")),
         fetch=price_rows,
     )
-    return run_records(session_factory, source, now=lambda: T0)
+    run = run_records(session_factory, source, now=lambda: T0)
+    with session_factory() as session:
+        observations.sync_run(session, session.merge(run))
+    return run
 
 
 def test_brief_writes_markdown_and_csv(session_factory, tmp_path):
@@ -49,8 +54,9 @@ def test_brief_without_run(session_factory, tmp_path):
     assert cli._brief(session_factory, tmp_path / "b.md", None, [], []) == 1
 
 
-def test_latest_survey_date(session_factory):
+def test_status_and_sync_commands(session_factory, capsys):
     store(session_factory)
-    with session_factory() as session:
-        assert cli._latest_survey_date(session, JOB) == "2026-12-04"
-        assert cli._latest_survey_date(session, "other") is None
+    args = type("Args", (), {"action": "sync"})()
+    assert cli._chamgagyeok(session_factory, args) == 0
+    out = capsys.readouterr().out
+    assert "옮김: 6건" in out and "조사일 2개 (2026-11-20 ~ 2026-12-04)" in out

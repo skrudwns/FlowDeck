@@ -47,33 +47,59 @@ def _price(text: str) -> int | None:
         return None
 
 
-def fetch_prices(client: ChamgagyeokClient, today: date) -> list[Row]:
-    dates = recent_survey_dates(client, today)
+def product_info(client: ChamgagyeokClient) -> dict[str, dict[str, str]]:
+    """goodId → 상품 정보. 분류 이름(category)을 붙인다."""
     products = {p["goodId"]: p for p in client.rows("getProductInfoSvc.do")}
     classes = {
         c["code"]: c["codeName"] for c in client.rows("getStandardInfoSvc.do", classCode="AL")
     }
+    for p in products.values():
+        p["category"] = classes.get(p.get("goodSmlclsCode", ""), "")
+    return products
+
+
+def _amount(text: str | None) -> float | None:
+    try:
+        return float(text) if text else None
+    except ValueError:
+        return None
+
+
+def price_rows(
+    client: ChamgagyeokClient, day: str, products: dict[str, dict[str, str]]
+) -> list[Row]:
+    """조사일 하나(YYYYMMDD)의 12개 점포 가격."""
     rows: list[Row] = []
-    for day in dates:
-        for store, chain in STORES.items():
-            for item in client.rows("getProductPriceInfoSvc", goodInspectDay=day, entpId=store):
-                good = item.get("goodId", "")
-                product = products.get(good, {})
-                rows.append(
-                    {
-                        "id": f"{day}:{store}:{good}",
-                        "date": f"{day[:4]}-{day[4:6]}-{day[6:]}",
-                        "store_id": store,
-                        "chain": chain,
-                        "good_id": good or None,
-                        "name": product.get("goodName") or None,
-                        "category": classes.get(product.get("goodSmlclsCode", "")),
-                        "price": _price(item.get("goodPrice", "")),
-                        # Y/N, 빈칸은 모름
-                        "sale": item.get("goodDcYn") or None,
-                    }
-                )
+    for store, chain in STORES.items():
+        for item in client.rows("getProductPriceInfoSvc", goodInspectDay=day, entpId=store):
+            good = item.get("goodId", "")
+            product = products.get(good, {})
+            rows.append(
+                {
+                    "id": f"{day}:{store}:{good}",
+                    "date": f"{day[:4]}-{day[4:6]}-{day[6:]}",
+                    "store_id": store,
+                    "chain": chain,
+                    "good_id": good or None,
+                    "name": product.get("goodName") or None,
+                    "category": product.get("category") or None,
+                    "price": _price(item.get("goodPrice", "")),
+                    # Y/N, 빈칸은 모름
+                    "sale": item.get("goodDcYn") or None,
+                    # 단위가격용 용량 (ADR-0018)
+                    "total_amount": _amount(product.get("goodTotalCnt")),
+                    "total_unit": product.get("goodTotalDivCode") or None,
+                    "base_amount": _amount(product.get("goodBaseCnt")),
+                    "base_unit": product.get("goodUnitDivCode") or None,
+                }
+            )
     return rows
+
+
+def fetch_prices(client: ChamgagyeokClient, today: date) -> list[Row]:
+    dates = recent_survey_dates(client, today)
+    products = product_info(client)
+    return [row for day in dates for row in price_rows(client, day, products)]
 
 
 def chamgagyeok_source(
@@ -90,6 +116,8 @@ def chamgagyeok_source(
             Field("price"),
             Field("category", required=False),
             Field("sale", required=False),
+            Field("total_amount", required=False),
+            Field("total_unit", required=False),
         ),
         fetch=lambda: fetch_prices(client, today()),
     )
