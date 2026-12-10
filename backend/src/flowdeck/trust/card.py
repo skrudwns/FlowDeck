@@ -14,7 +14,7 @@ import math
 from flowdeck.brief.catalog import DATA_SOURCES, PURPOSES, Insight
 from flowdeck.brief.scoring import SCORED_KINDS, LiveRate
 from flowdeck.trust.check import parse_pct, parse_pp_range
-from flowdeck.trust.ledger import GRADES, Note, Signal, signals_by_id, totals
+from flowdeck.trust.ledger import FDR_Q, GRADES, Note, Signal, fdr, signals_by_id, totals
 
 FORBIDDEN = ("확실", "반드시", "보장", "틀림없", "무조건")
 
@@ -90,7 +90,16 @@ def _prediction_rows(insight: Insight, notes: list[Note], live: LiveRate | None)
     rows.append(_row("규칙을 언제 정했나", registered))
     t = totals(notes)
     tested = ", ".join(f"{g} {t[g]}" for g in GRADES if t[g])
-    rows.append(_row("같이 시험한 것", f"대장의 신호 {sum(t.values())}개: {tested}"))
+    family, passed = fdr(notes)
+    if signal.id in family:
+        mt = "통과" if signal.id in passed else "못 넘음"
+        multiple = (
+            f". 다중 검정(Benjamini-Hochberg, q = {FDR_Q:.2f}): 묶음 {len(family)}개 중 "
+            f"{len(passed)}개 통과, 이 신호 {mt}(p = {signal.p})"
+        )
+    else:
+        multiple = ". 이 신호는 p값이 없어 다중 검정 묶음에 들지 않는다"
+    rows.append(_row("같이 시험한 것", f"대장의 신호 {sum(t.values())}개: {tested}{multiple}"))
     rows.append(_row("실제로는", _live_text(insight.key, live)))
     return rows
 
@@ -112,7 +121,8 @@ def grade_reason(insight: Insight, signal: Signal) -> str:
     if insight.grade == "verified":
         return (
             f"검증됨: 구간 하한 {_pct(insight.low)} ≥ 기준 {threshold:.0%}, "
-            f"기준선과의 차이 구간 하한 {diff[0] * 100:+.1f}%p > 0, 조사일 {insight.dates}개"
+            f"기준선과의 차이 구간 하한 {diff[0] * 100:+.1f}%p > 0, 조사일 {insight.dates}개, "
+            "다중 검정 통과"
         )
     reasons = []
     if insight.dates < MIN_DATES:

@@ -27,7 +27,7 @@ LEDGER_PATH = NOTES_DIR / "LEDGER.md"
 NOTE_NAME = re.compile(r"^(\d{4})-.+\.md$")
 GRADES = ("검증됨", "근거 약함", "탈락", "통과", "기술 통계")
 SIGNAL_COLUMNS = (
-    "신호", "이름", "등급", "맞은 비율", "구간", "기준", "기준선", "차이 구간",
+    "신호", "이름", "등급", "맞은 비율", "구간", "기준", "기준선", "차이 구간", "p값",
     "판정 수", "단위 수", "단위",
 )  # fmt: skip
 _META = ("- 상태:", "- 코드:")
@@ -62,6 +62,7 @@ class Signal:
     threshold: str
     baseline: str
     diff: str
+    p: str
     judged: str
     units: str
     unit: str
@@ -69,6 +70,13 @@ class Signal:
     @property
     def id(self) -> str:
         return f"{self.analysis}:{self.code}"
+
+    @property
+    def p_value(self) -> float | None:
+        try:
+            return float(self.p)
+        except ValueError:
+            return None
 
 
 @dataclass(frozen=True)
@@ -245,6 +253,27 @@ def totals(notes: list[Note]) -> dict[str, int]:
     return counts
 
 
+# 다중 검정: 대장 전체(누적)를 한 묶음으로 Benjamini-Hochberg (ADR-0025 4절)
+FDR_Q = 0.10
+
+
+def benjamini_hochberg(p_values: dict[str, float], q: float = FDR_Q) -> set[str]:
+    """p값이 있는 신호 중 FDR q에서 통과하는 것. p(i) ≤ q·i/m인 가장 큰 i까지 모두 통과."""
+    ordered = sorted(p_values.items(), key=lambda kv: (kv[1], kv[0]))
+    m = len(ordered)
+    cut = 0
+    for i, (_, p) in enumerate(ordered, start=1):
+        if p <= q * i / m:
+            cut = i
+    return {key for key, _ in ordered[:cut]}
+
+
+def fdr(notes: list[Note]) -> tuple[dict[str, float], set[str]]:
+    """묶음(p값이 있는 신호)과 통과한 신호."""
+    family = {s.id: s.p_value for n in notes for s in n.signals if s.p_value is not None}
+    return family, benjamini_hochberg(family)
+
+
 def _commit(c: Commit | None) -> str:
     return f"{c.short} ({c.day})" if c else "-"
 
@@ -283,18 +312,38 @@ def render(notes: list[Note]) -> str:
         "등급을 낸 모든 신호다. 떨어진 것도 지우지 않는다."
         " 대장 절이 없는 노트(AN-0007 이전 탐색 등)는 신호를 세지 않았다.",
         "",
-        "| 신호 | 이름 | 등급 | 맞은 비율 | 구간 | 기준 | 기준선 | 차이 구간 | 판정 수 | 단위 수 "
-        "| 분석 상태 |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| 신호 | 이름 | 등급 | 맞은 비율 | 구간 | 기준 | 기준선 | 차이 구간 | p값 | 다중 검정 "
+        "| 판정 수 | 단위 수 | 분석 상태 |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
+    family, passed = fdr(notes)
     for n in notes:
         for s in n.signals:
             units = f"{s.units} {s.unit}".strip()
+            mt = "-" if s.id not in family else ("통과" if s.id in passed else "못 넘음")
             lines.append(
                 f"| {s.id} | {s.name} | {s.grade} | {s.rate} | {s.interval} | {s.threshold} "
-                f"| {s.baseline} | {s.diff} | {s.judged} | {units} | {n.status} |"
+                f"| {s.baseline} | {s.diff} | {s.p} | {mt} | {s.judged} | {units} | {n.status} |"
             )
     t = totals(notes)
     summary = ", ".join(f"{g} {t[g]}" for g in GRADES)
-    lines += ["", "## 합계", "", f"신호 {sum(t.values())}개: {summary}.", ""]
+    lines += [
+        "",
+        "## 다중 검정",
+        "",
+        f"p값이 있는 신호 {len(family)}개를 한 묶음으로 Benjamini-Hochberg(q = {FDR_Q:.2f})를 "
+        f"적용했다. 통과 {len(passed)}개. 묶음은 누적이라 신호를 더 시험하면 다시 계산한다.",
+        "",
+        "- p값: 기준선과의 차이가 0 이하인 부트스트랩 재표본 비율(한쪽).",
+        "- 통과: 기준선보다 낫다는 것이 여러 신호를 시험한 것을 감안해도 남는다."
+        " 등급의 다른 조건(구간 하한 ≥ 기준 등)과 함께 봐야 한다.",
+        "- 기준선이 없던 옛 분석(AN-0008·0009)과 조사일이 하나뿐인 신호는"
+        " p값이 없어 묶음에 넣지 않았다."
+        " AN-0008·0009의 카드는 AN-0010에서 기준선과 함께 다시 시험했다.",
+        "",
+        "## 합계",
+        "",
+        f"신호 {sum(t.values())}개: {summary}.",
+        "",
+    ]
     return "\n".join(lines)
