@@ -21,6 +21,7 @@ from flowdeck.brief.track_record import (
     judge_status,
     lambert_w_minus1,
     mixture_boundary,
+    moving_block_bootstrap,
     optimal_rho,
 )
 from flowdeck.chamgagyeok.records import CHAINS
@@ -88,6 +89,55 @@ def test_judge_status():
     assert status == DOWNGRADED and "기준선 74.6%" in reason
     # 조사일이 적으면 낮아도 울리지 않는다
     assert judge_status(_record("confirmed", [0.3] * 2))[0] == NORMAL
+
+
+def _paired(kind, card, base, dates=30, n=20):
+    start = date(2025, 1, 3)
+    days = [
+        DateScore(start + timedelta(days=14 * i), round(card * n), n, n, round(card * n),
+                  round(base * n))
+        for i in range(dates)
+    ]  # fmt: skip
+    return LiveRecord(kind, days)
+
+
+def test_paired_with_baseline():
+    # 카드 85%, 단순 규칙 75%: 정상이고 차이를 짝으로 잰다
+    record = _paired("confirmed", 0.85, 0.75)
+    assert judge_status(record)[0] == NORMAL
+    assert record.baseline_live == 0.75 and abs(record.paired_diff - 0.10) < 1e-9
+    lo, hi = record.paired_sequence
+    assert -1 <= lo < 0.10 < hi <= 1
+    assert record.paired_interval == (0.10, 0.10)
+    # 단순 규칙보다 조금 못하면 이동 블록 구간으로 주의
+    status, reason = judge_status(_paired("confirmed", 0.85, 0.95))
+    assert status == WATCH and "단순 규칙과 비교한 적중률 차이의 95% 구간 상한" in reason
+    # 크게 못하면 신뢰 수열로 강등 (카드 적중률 자체는 고정 기준선 위)
+    status, reason = judge_status(_paired("confirmed", 0.80, 0.80 + 0.19, dates=200))
+    assert status == WATCH
+    status, reason = judge_status(_paired("confirmed", 0.0 + 0.75, 1.0, dates=200))
+    assert status == DOWNGRADED and "신뢰 수열 상한" in reason and "짝지은 조사일 200개" in reason
+    # 짝이 없는 옛 카드는 차이를 내지 않는다
+    assert _record("confirmed", [0.85] * 30).paired_diff is None
+
+
+def test_moving_block_bootstrap_widens_with_dependence():
+    # 이웃 조사일이 닮은 차이: 블록이 길수록 구간이 넓다
+    rng = random.Random(3)
+    diffs, x = [], 0.0
+    for _ in range(40):
+        x = 0.8 * x + rng.gauss(0, 0.05)
+        diffs.append(x)
+    pairs = [(round((0.5 + d) * 100), 50, 100) for d in diffs]
+    lo1, hi1 = moving_block_bootstrap(pairs, length=1)
+    lo5, hi5 = moving_block_bootstrap(pairs, length=5)
+    assert hi5 - lo5 > hi1 - lo1
+
+
+def test_recent_window_warns():
+    # 누적은 정상이어도 최근 6개 조사일이 낮으면 주의
+    status, reason = judge_status(_record("confirmed", [0.95] * 40 + [0.70] * 6))
+    assert status == WATCH and "최근 6개 조사일" in reason
 
 
 def _claims(session, kind, days, hits_per_day, n=10):

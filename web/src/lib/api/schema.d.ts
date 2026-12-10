@@ -529,6 +529,16 @@ export interface components {
             brier_baseline: number | null;
             /** Skill */
             skill: number | null;
+            /** Paired */
+            paired: number;
+            /** Baseline Live */
+            baseline_live: number | null;
+            /** Paired Diff */
+            paired_diff: number | null;
+            /** Paired Interval */
+            paired_interval: number[] | null;
+            /** Paired Sequence */
+            paired_sequence: number[] | null;
         };
         /**
          * PriceChangeOut

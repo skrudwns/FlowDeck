@@ -418,7 +418,7 @@ def _brief(
             # 강등한 카드는 이번 브리프부터 관측으로만 보이지만 기록은 남긴다(ADR-0021).
             # 적중률을 말하지 않았으니 말한 적중률은 비운다
             silent = frozenset(r.kind for r in live if r.downgraded)
-            recorded = scoring.record_claims(session, brief, silent)
+            recorded = scoring.record_claims(session, brief, silent, CHAMGAGYEOK_CHAINS)
             session.commit()
             print(f"지난 카드 채점 {scored}건, 이번 카드 새로 남김 {recorded}건")
         live = track_record.live_records(session)

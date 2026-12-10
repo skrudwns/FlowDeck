@@ -11,7 +11,7 @@
 
 from flowdeck.brief.catalog import DATA_SOURCES, PURPOSES, Insight, per_ten
 from flowdeck.brief.scoring import SCORED_KINDS
-from flowdeck.brief.track_record import DOWNGRADED, LiveRecord
+from flowdeck.brief.track_record import DOWNGRADED, LiveRecord, paired_text
 from flowdeck.brief.track_record import MIN_DATES as LIVE_MIN_DATES
 from flowdeck.trust.check import parse_pct, parse_pp_range
 from flowdeck.trust.ledger import FDR_Q, GRADES, Note, Signal, fdr, signals_by_id, totals
@@ -79,6 +79,8 @@ def _prediction_rows(
         hit = f"{_pct(insight.rate)}, 구간을 낼 수 없다({insight.dates}개 조사일)"
     if insight.observation_only:
         hit += ". 단순 규칙보다 낫지 않아 브리프에는 적중률을 쓰지 않고 관측 사실로만 쓴다"
+    if insight.tie_share is not None:
+        hit += ". " + insight.tie_text()
     rows.append(_row("얼마나 맞았나", hit))
     diff = (insight.rate - insight.baseline) * 100
     better = f"{insight.baseline_rule}: {_pct(insight.baseline)}. 차이 {diff:+.1f}%p"
@@ -164,6 +166,9 @@ def _live_text(key: str, live: LiveRecord | None) -> str:
         text += f". {live.reason}"
     if live.status == DOWNGRADED:
         text += ". 적중률을 쓰지 않고 관측으로만 보인다"
+    paired = paired_text(live)
+    if paired:
+        text += f". {paired}"
     if live.brier is not None:
         text += (
             f". Brier 점수 {live.brier:.3f}(기준선 비율이면 {live.brier_baseline:.3f}, "

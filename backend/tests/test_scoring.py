@@ -4,6 +4,7 @@ from sqlalchemy import select
 
 from flowdeck.brief import scoring, track_record
 from flowdeck.brief.cards import build_brief
+from flowdeck.brief.catalog import CATALOG_VERSION
 from flowdeck.brief.render import render_markdown
 from flowdeck.brief.scoring import judge
 from flowdeck.brief.track_record import LiveRecord
@@ -81,7 +82,10 @@ def test_record_score_and_live_rates(session_factory):
         stated = {
             (c.kind, c.stated_rate, c.catalog_version) for c in session.scalars(select(BriefClaim))
         }
-        assert stated == {("confirmed", 0.847, "2026-12-11"), ("current", 0.754, "2026-12-11")}
+        assert stated == {
+            ("confirmed", 0.847, CATALOG_VERSION),
+            ("current", 0.754, CATALOG_VERSION),
+        }
         assert abs(rates["confirmed"].brier - (1 - 0.847) ** 2) < 1e-9
         assert abs(rates["confirmed"].brier_baseline - (1 - 0.746) ** 2) < 1e-9
 
@@ -107,3 +111,28 @@ def test_live_section_before_any_score():
     )
     assert "아직 채점한 브리프가 없다" in render_markdown(brief, "x", live=empty)
     assert "지난 브리프는 맞았나" not in render_markdown(brief, "x")
+
+
+def test_baseline_chains_are_scored_with_the_card(session_factory):
+    rows = (
+        obs("2026-10-23", "1", {A: 1000, B: 900, C: 1100})
+        + obs("2026-11-06", "1", {A: 1000, B: 900, C: 1100})
+        + obs("2026-11-20", "1", {A: 800, B: 900, C: 1100})  # 이번 조사 A, 지금까지 가장 자주 B
+    )
+    with session_factory() as session:
+        observations.write_rows(session, rows, None, "backfill")
+        assert scoring.habit_chains(session, date(2026, 11, 20), {"1"}, CHAINS) == {"1": [B]}
+        brief = build_brief(observations.recent_rows(session), CHAINS)
+        scoring.record_claims(session, brief, chains=CHAINS)
+        session.commit()
+        claim = session.scalars(select(BriefClaim)).one()
+        assert (claim.chains, claim.baseline_chains) == (A, B)
+
+        observations.write_rows(
+            session, obs("2026-12-04", "1", {A: 800, B: 900, C: 1100}), None, "run"
+        )
+        scoring.score_claims(session, CHAINS)
+        session.commit()
+        assert (claim.hit, claim.baseline_hit) == (True, False)
+        record = {r.kind: r for r in track_record.live_records(session)}["current"]
+        assert (record.paired, record.baseline_live, record.paired_diff) == (1, 0.0, 1.0)

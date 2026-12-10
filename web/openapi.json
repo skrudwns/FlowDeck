@@ -1641,6 +1641,60 @@
               }
             ],
             "title": "Skill"
+          },
+          "paired": {
+            "type": "integer",
+            "title": "Paired"
+          },
+          "baseline_live": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Live"
+          },
+          "paired_diff": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paired Diff"
+          },
+          "paired_interval": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paired Interval"
+          },
+          "paired_sequence": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paired Sequence"
           }
         },
         "type": "object",
@@ -1660,7 +1714,12 @@
           "baseline",
           "brier",
           "brier_baseline",
-          "skill"
+          "skill",
+          "paired",
+          "baseline_live",
+          "paired_diff",
+          "paired_interval",
+          "paired_sequence"
         ],
         "title": "LiveOut",
         "description": "내보낸 카드의 실제 성적 (ADR-0025 5절)."

@@ -269,6 +269,12 @@ class LiveOut(BaseModel):
     brier: float | None
     brier_baseline: float | None
     skill: float | None
+    # 같은 카드에 단순 규칙을 썼을 때와의 짝 비교 (AN-0014). 짝지은 카드가 없으면 None
+    paired: int
+    baseline_live: float | None
+    paired_diff: float | None
+    paired_interval: list[float] | None  # [하한, 상한], 짝지은 조사일 10개 이상일 때만
+    paired_sequence: list[float] | None  # [하한, 상한], 차이의 95% 신뢰 수열
 
 
 class ChangeOut(_FromORM):
