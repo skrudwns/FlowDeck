@@ -441,14 +441,23 @@ def _trust(args, session_factory) -> int:
     from flowdeck.brief.catalog import CATALOG
     from flowdeck.trust.card import render_card
     from flowdeck.trust.check import check
-    from flowdeck.trust.ledger import LEDGER_PATH, find_root, load_ledger, render
+    from flowdeck.trust.ledger import (
+        LEDGER_JSON_PATH,
+        LEDGER_PATH,
+        find_root,
+        load_ledger,
+        render,
+        to_json,
+    )
 
     root = find_root()
     if args.action == "ledger":
-        text = render(load_ledger(root))
+        notes = load_ledger(root)
+        text = render(notes)
         if args.write:
             (root / LEDGER_PATH).write_text(text)
-            print(f"{LEDGER_PATH} 갱신")
+            (root / LEDGER_JSON_PATH).write_text(to_json(notes))
+            print(f"{LEDGER_PATH}, {LEDGER_JSON_PATH} 갱신")
         else:
             print(text)
         return 0
