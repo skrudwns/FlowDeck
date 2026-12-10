@@ -13,6 +13,9 @@ uv run flowdeck brief --out brief.md --csv brief.csv --keyword 라면 우유
 uv run flowdeck chamgagyeok backfill --since 2024-11-01   # 이력 한 번 채워 넣기 (ADR-0018)
 uv run flowdeck chamgagyeok sync     # 통과한 실행을 관측 테이블로 다시 옮기기
 uv run flowdeck chamgagyeok status
+uv run flowdeck records collect --job price-hike-news   # 인상 발표 기사 (ADR-0022)
+uv run flowdeck hikes import --csv ../analysis/an0011_events.csv   # 손으로 모은 과거 발표
+uv run flowdeck hikes list --since 2026-07-01
 uv run flowdeck plan --trigger schedule --github-output "$GITHUB_OUTPUT"
 uv run flowdeck openapi ../web/openapi.json
 """
@@ -42,6 +45,10 @@ from flowdeck.control import ControlError, add_danawa_product, set_product_activ
 from flowdeck.danawa import SOURCE, danawa_source
 from flowdeck.danawa.client import DanawaClient
 from flowdeck.db import make_engine, make_session_factory
+from flowdeck.hikes import store as hikes_store
+from flowdeck.hikes.client import NaverNewsClient
+from flowdeck.hikes.records import JOB as HIKE_NEWS
+from flowdeck.hikes.records import hike_source
 from flowdeck.jobs import job_for_source
 from flowdeck.mockshop import SOURCE as MOCKSHOP
 from flowdeck.mockshop import mockshop_source
@@ -83,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     ).add_subparsers(dest="action", required=True)
     records_collect = records.add_parser("collect", help="레코드 작업 한 번 실행")
     records_collect.add_argument(
-        "--job", choices=[MOCKSHOP_LIST, CHAMGAGYEOK], default=MOCKSHOP_LIST
+        "--job", choices=[MOCKSHOP_LIST, CHAMGAGYEOK, HIKE_NEWS], default=MOCKSHOP_LIST
     )
     records_collect.add_argument("--trigger", choices=["schedule", "manual"], default="manual")
     records_collect.add_argument(
@@ -91,7 +98,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     records_collect.add_argument("--delay", type=float, default=3.0, help="요청 사이 간격(초)")
     records_show = records.add_parser("show", help="마지막 통과 실행의 레코드")
-    records_show.add_argument("--job", choices=[MOCKSHOP_LIST, CHAMGAGYEOK], default=MOCKSHOP_LIST)
+    records_show.add_argument(
+        "--job", choices=[MOCKSHOP_LIST, CHAMGAGYEOK, HIKE_NEWS], default=MOCKSHOP_LIST
+    )
     records_accept = records.add_parser(
         "accept", help="격리된 실행을 확인하고 받아들이기. 그 실행부터 건수 기준을 새로 잡는다"
     )
@@ -108,6 +117,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     cg.add_parser("sync", help="통과한 참가격 실행을 관측 테이블로 다시 옮기기")
     cg.add_parser("status", help="관측 테이블 요약")
+
+    hk = commands.add_parser(
+        "hikes", help="제조사 가격 인상 발표: 기사에서 묶은 발표 (ADR-0022)"
+    ).add_subparsers(dest="action", required=True)
+    hk.add_parser("sync", help="통과한 기사 수집 실행을 발표로 다시 묶기")
+    hk_import = hk.add_parser("import", help="손으로 모은 발표 목록(CSV) 넣기")
+    hk_import.add_argument("--csv", type=Path, required=True)
+    hk_list = hk.add_parser("list", help="시행일이 이날 이후인 발표")
+    hk_list.add_argument("--since", type=date.fromisoformat, required=True)
 
     brief = commands.add_parser(
         "brief", help="참가격 마지막 통과 실행으로 생필품 가격 브리프 만들기 (AN-0008)"
@@ -169,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
             return _records_accept(session_factory, args.run_id)
         if args.job == CHAMGAGYEOK:
             return _chamgagyeok_collect(session_factory, args.trigger)
+        if args.job == HIKE_NEWS:
+            return _hikes_collect(session_factory, args.trigger)
         client = MockShopClient(args.mockshop_url, delay_seconds=args.delay)
         try:
             return _records_collect(session_factory, mockshop_list_source(client), args.trigger)
@@ -176,6 +196,8 @@ def main(argv: list[str] | None = None) -> int:
             client.close()
     if args.command == "chamgagyeok":
         return _chamgagyeok(session_factory, args)
+    if args.command == "hikes":
+        return _hikes(session_factory, args)
     if args.command == "brief":
         return _brief(
             session_factory,
@@ -301,6 +323,52 @@ def _records_accept(session_factory, run_id: int) -> int:
         print(f"run {run.id} {run.job}: 받아들임. {run.record_count}건부터 건수 기준을 새로 잡는다")
         if run.job == CHAMGAGYEOK:
             print(f"관측 테이블로 옮김: {observations.sync_run(session, run)}건")
+        if run.job == HIKE_NEWS:
+            print(_hike_report(hikes_store.sync_run(session, run)))
+    return 0
+
+
+def _hike_report(r) -> str:
+    return f"인상 기사 {r.articles}건 → 새 발표 {r.new}건, 기존 발표에 더함 {r.updated}건"
+
+
+def _hikes_collect(session_factory, trigger: str) -> int:
+    settings = get_settings()
+    if settings.naver_client_id is None or settings.naver_client_secret is None:
+        print("NAVER_CLIENT_ID 또는 NAVER_CLIENT_SECRET이 없음", file=sys.stderr)
+        return 1
+    client = NaverNewsClient(
+        settings.naver_client_id.get_secret_value(),
+        settings.naver_client_secret.get_secret_value(),
+    )
+    try:
+        code = _records_collect(session_factory, hike_source(client), trigger)
+        with session_factory() as session:
+            run = session.scalars(
+                select(RecordRun).where(RecordRun.job == HIKE_NEWS).order_by(RecordRun.id.desc())
+            ).first()
+            if run is not None:
+                print(_hike_report(hikes_store.sync_run(session, run)))
+        return code
+    finally:
+        print(f"네이버 뉴스 검색 요청 {client.calls}건")
+        client.close()
+
+
+def _hikes(session_factory, args) -> int:
+    with session_factory() as session:
+        if args.action == "sync":
+            print(_hike_report(hikes_store.sync_all(session)))
+            return 0
+        if args.action == "import":
+            print(f"넣음: {hikes_store.import_csv(session, args.csv)}건")
+            return 0
+        for h in hikes_store.recent(session, args.since):
+            rise = f"평균 {h.avg_rise:.1%}" if h.avg_rise is not None else "인상률 모름"
+            print(
+                f"{h.effective_date} 시행 ({h.announced_date} 발표) {h.company} {rise}, "
+                f"상품 {len(h.good_ids)}개, 기사 {len(h.links)}건 [{h.origin}] {h.title}"
+            )
     return 0
 
 
