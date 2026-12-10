@@ -27,7 +27,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from flowdeck.brief import scoring
-from flowdeck.brief.cards import build_brief
+from flowdeck.brief.cards import POSITION_LOOKBACK, build_brief
 from flowdeck.brief.render import render_csv, render_markdown
 from flowdeck.chamgagyeok import observations
 from flowdeck.chamgagyeok.client import ChamgagyeokClient
@@ -365,8 +365,9 @@ def _brief(
     record: bool = False,
 ) -> int:
     with session_factory() as session:
-        # 카드는 마지막 두 조사일, 평소 가격은 최근 REGULAR_WINDOW번 조사로 본다 (ADR-0019)
-        rows = observations.recent_rows(session, dates=REGULAR_WINDOW)
+        # 카드는 마지막 두 조사일, 평소 가격은 최근 REGULAR_WINDOW번 조사(ADR-0019),
+        # 체인 위치 변화는 POSITION_LOOKBACK번 전 조사와 비교한다 (AN-0009)
+        rows = observations.recent_rows(session, dates=max(REGULAR_WINDOW, POSITION_LOOKBACK + 1))
         if not rows:
             print("관측 테이블이 비어 있음", file=sys.stderr)
             return 1

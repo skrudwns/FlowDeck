@@ -1,7 +1,8 @@
 """레코드 → 상품별 카드. DB 없이 돈다."""
 
+import math
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from statistics import median
 from typing import Any
 
@@ -12,6 +13,17 @@ CONFIRMED_HIT_RATE = 0.845
 CURRENT_HIT_RATE = 0.752
 # 카드를 만들려면 이번 조사일에 가격이 있는 체인이 이만큼 있어야 한다 (AN-0008과 같다)
 MIN_CHAINS = 3
+
+# AN-0009: 같은 기간 관측 테이블(조사일 48개)로 잰 다음 조사일 적중률
+LOWEST_CHAIN_HIT_RATE = 0.909  # 전체 최저가 체인 (D1)
+POSITION_SHIFT_HIT_RATE = 0.746  # 12주 동안 2%p 넘게 움직인 체인 위치 (D3)
+UNIT_LOWEST_HIT_RATE = 0.814  # 분류별 단위가격 최저 상품 (E1)
+RISE_KEPT_HIT_RATE = 0.742  # 이마트·현대백화점 5% 이상 인상 유지 (C4', 조사일 한 쌍)
+# 위치 변화는 몇 번 전 조사와 비교하나, 몇 %p부터 말하나
+POSITION_LOOKBACK = 6
+POSITION_SHIFT = 0.02
+RISE_CHAINS = ("이마트", "현대백화점")
+RISE = 0.05
 
 
 @dataclass(frozen=True)
@@ -72,11 +84,34 @@ class ProductCard:
 
 
 @dataclass(frozen=True)
+class Rise:
+    card: ProductCard
+    chain: str
+    before: float
+    now: float
+
+    @property
+    def change(self) -> float:
+        return self.now / self.before - 1
+
+
+@dataclass(frozen=True)
 class Brief:
     date: str
     previous_date: str
     cards: list[ProductCard]
     chains: tuple[str, ...]
+    # 체인 → 시장 중앙값 대비 위치(로그 평균, AN-0009). 0이면 중앙값과 같다
+    positions: dict[str, float] = field(default_factory=dict)
+    # 체인 → POSITION_LOOKBACK번 전 조사보다 위치가 얼마나 바뀌었나. 비교할 조사일이 없으면 빈 dict
+    position_change: dict[str, float] = field(default_factory=dict)
+    position_base_date: str | None = None
+    # 이마트·현대백화점에서 이전 조사보다 5% 이상 오른 가격 (AN-0009 C4')
+    rises: list[Rise] = field(default_factory=list)
+
+    @property
+    def lowest_chain(self) -> str | None:
+        return min(self.positions, key=self.positions.get) if self.positions else None
 
     def count_by_chain(self) -> dict[str, tuple[int, int]]:
         """체인 → (확인된 최저가 상품 수, 이번 조사 최저가 상품 수)."""
@@ -94,6 +129,20 @@ def _cheapest(prices: dict[str, float]) -> tuple[str, ...]:
         return ()
     low = min(prices.values())
     return tuple(c for c, p in prices.items() if p == low)
+
+
+def chain_positions(
+    prices_by_good: dict[str, dict[str, float]], chains: tuple[str, ...]
+) -> dict[str, float]:
+    """체인마다 (체인 가격 / 체인 간 중앙값)의 로그 평균. 체인 3곳 이상 가격이 있는 상품만."""
+    logs: dict[str, list[float]] = defaultdict(list)
+    for prices in prices_by_good.values():
+        if len(prices) < MIN_CHAINS:
+            continue
+        mid = median(prices.values())
+        for chain, price in prices.items():
+            logs[chain].append(math.log(price / mid))
+    return {c: sum(v) / len(v) for c in chains if (v := logs.get(c))}
 
 
 def build_brief(rows: list[dict[str, Any]], chains: tuple[str, ...]) -> Brief:
@@ -173,4 +222,32 @@ def build_brief(rows: list[dict[str, Any]], chains: tuple[str, ...]) -> Brief:
                 regular=regular,
             )
         )
-    return Brief(date=current, previous_date=previous_date, cards=cards, chains=chains)
+
+    def positions_at(day: str) -> dict[str, float]:
+        return chain_positions({g: chain_prices(g, day) for g in names}, chains)
+
+    positions = positions_at(current)
+    change: dict[str, float] = {}
+    base_date = None
+    if len(dates) > POSITION_LOOKBACK:
+        base_date = dates[-1 - POSITION_LOOKBACK]
+        base = positions_at(base_date)
+        change = {c: positions[c] - base[c] for c in positions if c in base}
+    rises = [
+        Rise(card, chain, card.previous[chain], card.prices[chain])
+        for card in cards
+        for chain in RISE_CHAINS
+        if chain in card.prices
+        and chain in card.previous
+        and card.prices[chain] >= (1 + RISE) * card.previous[chain]
+    ]
+    return Brief(
+        date=current,
+        previous_date=previous_date,
+        cards=cards,
+        chains=chains,
+        positions=positions,
+        position_change=change,
+        position_base_date=base_date,
+        rises=rises,
+    )
