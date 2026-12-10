@@ -14,12 +14,14 @@ from pathlib import Path
 
 from flowdeck.brief.catalog import CATALOG, DATA_SOURCES, Insight
 from flowdeck.trust.ledger import (
+    LEDGER_JSON_PATH,
     LEDGER_PATH,
     LedgerError,
     fdr,
     load_ledger,
     render,
     signals_by_id,
+    to_json,
 )
 
 GRADE_WORDS = {"verified": "검증됨", "weak": "근거 약함"}
@@ -66,6 +68,12 @@ def check(root: Path, catalog: dict[str, Insight] = CATALOG) -> list[str]:
     if not ledger_file.exists() or ledger_file.read_text() != render(notes):
         problems.append(
             f"{LEDGER_PATH}가 노트·git 이력과 다르다. 노트를 커밋한 뒤 "
+            "`flowdeck trust ledger --write`로 다시 만들어 커밋한다"
+        )
+    json_file = root / LEDGER_JSON_PATH
+    if not json_file.exists() or json_file.read_text() != to_json(notes):
+        problems.append(
+            f"{LEDGER_JSON_PATH}가 노트·git 이력과 다르다. "
             "`flowdeck trust ledger --write`로 다시 만들어 커밋한다"
         )
     by_id = signals_by_id(notes)

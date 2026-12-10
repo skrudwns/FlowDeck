@@ -13,6 +13,7 @@ const NAV = [
   { href: "/runs", label: "실행 이력" },
   { href: "/products", label: "상품 가격" },
   { href: "/activity", label: "변경 이력" },
+  { href: "/trust", label: "신뢰도" },
 ];
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

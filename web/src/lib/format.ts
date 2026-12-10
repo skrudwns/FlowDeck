@@ -51,3 +51,13 @@ export function formatPct(value: number | null | undefined): string {
   if (rounded === 0) return "0%";
   return `${rounded > 0 ? "+" : ""}${rounded.toFixed(1)}%`;
 }
+
+/** 0~1 비율을 소수 한 자리 퍼센트로 (부호 없음). */
+export function formatRate(value: number | null | undefined): string {
+  return value == null ? "-" : `${(value * 100).toFixed(1)}%`;
+}
+
+/** 0~1 구간을 "83.1~86.1%"로. */
+export function formatRange(range: readonly number[] | null | undefined): string {
+  return range && range.length === 2 ? `${(range[0] * 100).toFixed(1)}~${(range[1] * 100).toFixed(1)}%` : "-";
+}
