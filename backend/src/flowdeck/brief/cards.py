@@ -8,17 +8,10 @@ from typing import Any
 
 from flowdeck.chamgagyeok.derive import regular_price, unit_label, unit_price
 
-# AN-0008: 2024-11 ~ 2026-10 참가격 46개 조사일, 다음 조사일에도 맞은 비율
-CONFIRMED_HIT_RATE = 0.845
-CURRENT_HIT_RATE = 0.752
 # 카드를 만들려면 이번 조사일에 가격이 있는 체인이 이만큼 있어야 한다 (AN-0008과 같다)
 MIN_CHAINS = 3
 
-# AN-0009: 같은 기간 관측 테이블(조사일 48개)로 잰 다음 조사일 적중률
-LOWEST_CHAIN_HIT_RATE = 0.909  # 전체 최저가 체인 (D1)
-POSITION_SHIFT_HIT_RATE = 0.746  # 12주 동안 2%p 넘게 움직인 체인 위치 (D3)
-UNIT_LOWEST_HIT_RATE = 0.814  # 분류별 단위가격 최저 상품 (E1)
-RISE_KEPT_HIT_RATE = 0.742  # 이마트·현대백화점 5% 이상 인상 유지 (C4', 조사일 한 쌍)
+# 카드의 적중률과 등급은 flowdeck.brief.catalog에 있다 (AN-0010)
 # 위치 변화는 몇 번 전 조사와 비교하나, 몇 %p부터 말하나
 POSITION_LOOKBACK = 6
 POSITION_SHIFT = 0.02
