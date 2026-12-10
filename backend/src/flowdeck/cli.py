@@ -26,7 +26,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from flowdeck.brief import data_status, explain, scoring, subscriptions, track_record
+from flowdeck.brief import dashboard, data_status, explain, scoring, subscriptions, track_record
 from flowdeck.brief.answers import answers_json, brief_answers
 from flowdeck.brief.cards import POSITION_LOOKBACK, build_brief
 from flowdeck.brief.render import render_csv, render_markdown
@@ -463,7 +463,12 @@ def _brief(
                 subscriptions.render(sub, picked, brief.date, missing, delayed, source),
                 encoding="utf-8",
             )
-            print(f"저장: {path} ({sub.name}, 답 항목 {len(picked)}개)")
+            # 같은 자료 모형으로 그린 대시보드 한 장 (보내거나 올리는 용도)
+            model = subscriptions.view(sub, picked, brief.date, missing, delayed, source)
+            (subscription_out / f"{sub.key}.html").write_text(
+                dashboard.render_html(model), encoding="utf-8"
+            )
+            print(f"저장: {path} (+ .html) ({sub.name}, 답 항목 {len(picked)}개)")
     return 0
 
 

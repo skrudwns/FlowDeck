@@ -45,14 +45,14 @@ PURPOSE_SCOPES = {
 }
 
 
-def _tenths(x: float) -> int:
+def tenths(x: float) -> int:
     return math.floor(x * 10 + 0.5)
 
 
 def per_ten(low: float, high: float | None = None) -> str:
     """자연 빈도: 0.831~0.861 → "10번 중 8~9번"."""
-    lo = _tenths(low)
-    hi = _tenths(high) if high is not None else lo
+    lo = tenths(low)
+    hi = tenths(high) if high is not None else lo
     return f"10번 중 {lo}번" if lo == hi else f"10번 중 {lo}~{hi}번"
 
 
@@ -251,6 +251,22 @@ CATALOG: dict[str, Insight] = {
             rule="이번 조사일 체인별 점포 가격의 중앙값과 최저~최고 범위",
             period="브리프의 조사일",
             limits=(STORES, "2주 사이에 체인 가격 중앙값이 ±5% 밖으로 나가는 일이 27%다(AN-0008)"),
+        ),
+        Insight(
+            key="basket", name="한 곳에서 다 살 때", kind="observation",
+            answers=("sourcing",), requires="체인 가격이 있는 구독 상품 3개 이상",
+            source="ADR-0021",
+            question="구독한 상품을 한 체인에서 다 사면 상품마다 가장 싼 곳에서 산 것보다"
+            " 얼마나 더 드나",
+            rule="체인마다 그 체인에 가격이 있는 구독 상품만 더한 합계를, 같은 상품을 상품마다"
+            " 가장 싼 체인 가격으로 더한 합계와 비교한다. 가격은 체인별 점포 가격의 중앙값",
+            period="브리프의 조사일",
+            limits=(
+                STORES,
+                "체인마다 가격이 있는 상품 수가 다르다. 구독 상품의 70% 이상에 가격이 있는 체인만"
+                " '한 곳에서 산다면'에 고른다",
+                "진열 소매가다. 묶음 할인, 카드 할인, 배송비는 넣지 않는다",
+            ),
         ),
         Insight(
             key="regular_compare", name="그 체인 평소 가격과 비교", kind="observation",
