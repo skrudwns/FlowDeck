@@ -1,0 +1,109 @@
+"""근거 카드: 인사이트마다 "왜 믿어도 되는지"를 한 장에 모은다 (ADR-0025 1·2절).
+
+카드 목록(`flowdeck.brief.catalog`)과 사전 등록 대장에서 만든다. 손으로 쓰는 칸은 카드 목록의
+`limits`(언제 틀리나) 하나다.
+
+숫자로 말하기(2절):
+- 예측은 숫자 범위로 말하고 자연 빈도("10번 중 8~9번")를 붙인다.
+- 근거의 튼튼함은 등급 어휘(검증된 예측 / 근거 약한 예측 / 관측)로만 말한다.
+- "확실", "반드시", "보장" 같은 말은 쓰지 않는다(FORBIDDEN, 테스트가 막는다).
+"""
+
+import math
+
+from flowdeck.brief.catalog import DATA_SOURCES, PURPOSES, Insight
+from flowdeck.brief.scoring import SCORED_KINDS, LiveRate
+from flowdeck.trust.ledger import GRADES, Note, signals_by_id, totals
+
+FORBIDDEN = ("확실", "반드시", "보장", "틀림없", "무조건")
+
+
+def _tenths(x: float) -> int:
+    return math.floor(x * 10 + 0.5)
+
+
+def per_ten(low: float, high: float | None = None) -> str:
+    """자연 빈도: 0.831~0.861 → "10번 중 8~9번"."""
+    lo = _tenths(low)
+    hi = _tenths(high) if high is not None else lo
+    return f"10번 중 {lo}번" if lo == hi else f"10번 중 {lo}~{hi}번"
+
+
+def _pct(x: float) -> str:
+    return f"{x:.1%}"
+
+
+def _row(name: str, value: str) -> str:
+    return f"| {name} | {value} |"
+
+
+def render_card(insight: Insight, notes: list[Note], live: LiveRate | None = None) -> str:
+    purposes = ", ".join(PURPOSES[p] for p in insight.answers)
+    lines = [
+        f"# 근거 카드: {insight.name}",
+        "",
+        "| 칸 | 내용 |",
+        "|---|---|",
+        _row("무엇에 답하나", f"{insight.question} (질문 틀: {purposes})"),
+        _row("종류", insight.label),
+        _row("어떻게 쟀나", insight.rule),
+        _row("잰 자료", insight.period),
+    ]
+    if insight.kind == "prediction":
+        lines += _prediction_rows(insight, notes, live)
+    else:
+        lines.append(_row("얼마나 맞았나", "관측값이다. 앞으로 어떻게 될지 말하지 않는다"))
+    lines.append(_row("자료", "; ".join(DATA_SOURCES[k] for k in insight.data)))
+    lines += ["", "## 언제 틀리나", ""]
+    lines += [f"- {limit}" for limit in insight.limits]
+    lines += ["", f"출처: {insight.source}", ""]
+    return "\n".join(lines)
+
+
+def _prediction_rows(insight: Insight, notes: list[Note], live: LiveRate | None) -> list[str]:
+    rows = []
+    signal, note = signals_by_id(notes)[insight.signal]
+    if insight.low is not None:
+        hit = (
+            f"{_pct(insight.rate)} (95% 구간 {_pct(insight.low)}~{_pct(insight.high)}), "
+            f"{per_ten(insight.low, insight.high)}"
+        )
+    else:
+        hit = f"{_pct(insight.rate)}, 구간을 낼 수 없다({insight.dates}개 조사일)"
+    if insight.observation_only:
+        hit += ". 단순 규칙보다 낫지 않아 브리프에는 적중률을 쓰지 않고 관측 사실로만 쓴다"
+    rows.append(_row("얼마나 맞았나", hit))
+    diff = (insight.rate - insight.baseline) * 100
+    better = f"{insight.baseline_rule}: {_pct(insight.baseline)}. 차이 {diff:+.1f}%p"
+    if signal.diff != "-":
+        better += f" (차이 구간 {signal.diff})"
+    rows.append(_row("무엇보다 나은가", better))
+    rows.append(_row("몇 번 쟀나", f"판정 {insight.judged:,}건, 조사일 {insight.dates}개"))
+    registered = (
+        f"{note.status}. 규칙 커밋 {note.rules.short} ({note.rules.day}) → "
+        f"결과 커밋 {note.results.short} ({note.results.day}), 대장 신호 {signal.id}"
+    )
+    if note.marks:
+        registered += ". " + "; ".join(note.marks)
+    rows.append(_row("규칙을 언제 정했나", registered))
+    t = totals(notes)
+    tested = ", ".join(f"{g} {t[g]}" for g in GRADES if t[g])
+    rows.append(_row("같이 시험한 것", f"대장의 신호 {sum(t.values())}개: {tested}"))
+    rows.append(_row("실제로는", _live_text(insight.key, live)))
+    return rows
+
+
+def _live_text(key: str, live: LiveRate | None) -> str:
+    if key not in SCORED_KINDS:
+        return "아직 채점하지 않는다. 내보낸 카드의 채점(ADR-0020)은 최저가 체인 카드만 한다"
+    if live is None:
+        return "내보낸 카드를 채점한다(ADR-0020). 이 카드에는 채점 결과를 붙이지 않았다"
+    if not live.judged:
+        return "채점한 브리프가 아직 없다"
+    text = (
+        f"채점한 브리프 {live.briefs}개, 판정 {live.judged:,}건 중 {live.hits:,}건 맞음"
+        f"({_pct(live.rate)})"
+    )
+    if live.warning:
+        text += ". 되짚어 본 적중률보다 크게 낮다(주의)"
+    return text
