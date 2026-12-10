@@ -6,6 +6,7 @@ name: 가격 수집
 #
 # 포털 제어와 스케줄러: docs/adr/0011-portal-control-and-scheduler.md
 # 한 job으로 돌리는 이유: docs/adr/0012-collect-single-job.md
+# 참가격 수집과 생필품 가격 브리프: docs/adr/0017-price-brief.md
 #
 # GitHub Actions 예약 실행(schedule)은 이 저장소에서 돌지 않았다 (TS-0003).
 # 그래서 외부 cron 서비스가 매시 17분에 GitHub API로 workflow_dispatch를 호출한다 (ADR-0006).
@@ -23,6 +24,10 @@ on:
           - schedule
           - portal
         default: manual
+      price_brief:
+        description: 참가격 수집과 가격 브리프를 시각과 상관없이 실행 (ADR-0017)
+        type: boolean
+        default: false
 
 # 이전 실행이 아직 돌고 있으면 겹치지 않게 기다린다
 concurrency:
@@ -97,3 +102,46 @@ jobs:
         if: always() && steps.plan.outputs.mockshop != ''
         # 쇼핑몰이 뜨기 전에 실패했으면 로그 파일이 없을 수 있다
         run: cat "$RUNNER_TEMP/mock-shop.log" || true
+
+      # 참가격 생필품 가격과 브리프 (ADR-0017). 조사가 대체로 2주 간격이고 자료도 늦게 올라와서
+      # 하루 한 번(한국 시간 09시 호출)만 본다. 새 조사일이 없으면 API 요청 3건으로 끝난다.
+      # price_brief 입력을 켜고 실행하면 시각과 상관없이 돈다. trigger=manual은 다나와도 돌리므로 따로 둔다.
+      # 다나와, 연습 쇼핑몰과 떨어진 작업이라 always()로 앞 단계가 실패해도 돈다
+      - name: 참가격 수집 여부
+        id: chamgagyeok
+        if: always()
+        env:
+          PRICE_BRIEF: ${{ inputs.price_brief }}
+        run: |
+          if [ "$PRICE_BRIEF" = true ]; then
+            echo "trigger=manual" >> "$GITHUB_OUTPUT"
+          elif [ "$(TZ=Asia/Seoul date +%H)" = 09 ]; then
+            echo "trigger=schedule" >> "$GITHUB_OUTPUT"
+          else
+            echo "09시 호출이 아니라 건너뜀"
+          fi
+
+      - name: 참가격 수집
+        if: always() && steps.chamgagyeok.outputs.trigger != ''
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          TRIGGER: ${{ steps.chamgagyeok.outputs.trigger }}
+        run: uv run flowdeck records collect --job chamgagyeok-prices --trigger "$TRIGGER"
+
+      # 수집이 점검에 걸려도 마지막 통과 실행으로 브리프를 만든다.
+      # 실행 요약 화면(Summary)에 브리프를 붙이고, 마크다운과 CSV를 아티팩트로 30일 남긴다
+      - name: 생필품 가격 브리프
+        if: always() && steps.chamgagyeok.outputs.trigger != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/brief"
+          uv run flowdeck brief --out "$RUNNER_TEMP/brief/brief.md" --csv "$RUNNER_TEMP/brief/brief.csv"
+          cat "$RUNNER_TEMP/brief/brief.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 브리프 파일 남기기
+        if: always() && steps.chamgagyeok.outputs.trigger != ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: price-brief
+          path: ${{ runner.temp }}/brief/
+          retention-days: 30
+          if-no-files-found: ignore
