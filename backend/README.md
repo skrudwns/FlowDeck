@@ -80,3 +80,14 @@ uv run pytest
 ```
 
 수집 실행 테스트는 로컬 Postgres의 `flowdeck_test` DB를 쓴다. DB가 떠 있지 않으면 해당 테스트는 건너뛴다.
+
+## 제조사 인상 발표 (ADR-0022)
+
+네이버 검색 API(뉴스)로 인상 기사를 모으고, 회사·시행일·평균 인상률을 규칙으로 뽑아 발표(`price_hikes`)로 묶는다. `.env`에 `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`이 필요하다.
+
+```bash
+uv run flowdeck records collect --job price-hike-news
+uv run flowdeck hikes import --csv ../analysis/an0011_events.csv   # AN-0011에서 손으로 모은 과거 발표
+uv run flowdeck hikes list --since 2026-07-01
+uv run flowdeck hikes sync   # 추출 규칙을 고친 뒤 통과한 기사 수집을 다시 묶기
+```

@@ -42,6 +42,7 @@
 - [ADR-0019](adr/0019-unit-and-regular-price.md) 단위가격(참가격 기준량당)과 평소 가격(최근 6번 조사의 세일 아닌 최빈값), 브리프에 넣기
 - [ADR-0020](adr/0020-brief-live-scoring.md) 브리프 카드를 남기고 다음 조사일로 채점, 실제 적중률을 브리프에 보이기
 - [ADR-0021](adr/0021-purpose-driven-insights.md) 목적에 맞는 인사이트를 신뢰도와 함께 내주는 구조 (1단계 구현)
+- [ADR-0022](adr/0022-price-hike-news.md) 제조사 가격 인상 발표를 뉴스 검색 API로 모은다
 
 ## 트러블슈팅
 

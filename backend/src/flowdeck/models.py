@@ -288,3 +288,27 @@ class BriefClaim(Base):
     scored_date: Mapped[date | None] = mapped_column(Date)
     # True/False. 채점했지만 판정할 수 없으면(체인 가격이 빠짐) None
     hit: Mapped[bool | None] = mapped_column(Boolean)
+
+
+class PriceHike(Base):
+    """제조사 가격 인상 발표 하나 (ADR-0022). 뉴스 기사에서 뽑거나(news) 손으로 모았다(manual)."""
+
+    __tablename__ = "price_hikes"
+    __table_args__ = (Index("ix_price_hikes_company_effective", "company", "effective_date"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    company: Mapped[str] = mapped_column(String(50))
+    # 시행일(유통 채널마다 다르면 가장 이른 날)과 발표일(가장 이른 기사 날짜)
+    effective_date: Mapped[date] = mapped_column(Date, index=True)
+    announced_date: Mapped[date] = mapped_column(Date)
+    avg_rise: Mapped[float | None] = mapped_column(Float)
+    title: Mapped[str] = mapped_column(Text)
+    # 이 발표를 다룬 기사 주소들
+    links: Mapped[list] = mapped_column(JSONB)
+    # 기사에 이름이 나온 참가격 상품
+    good_ids: Mapped[list] = mapped_column(JSONB)
+    origin: Mapped[str] = mapped_column(String(10))
+    first_run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("record_runs.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
