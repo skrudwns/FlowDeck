@@ -116,6 +116,10 @@ class Brief:
     run_ids: tuple[int, ...] = ()
     # 체인 → 위치 변화의 기준 조사일 위치
     position_base: dict[str, float] = field(default_factory=dict)
+    # 이번 조사일 자료의 크기 (완전성, ADR-0025 6절): 가격이 있는 체인·점포·상품 수
+    chains_priced: int = 0
+    stores_priced: int = 0
+    goods_priced: int = 0
 
     @property
     def lowest_chain(self) -> str | None:
@@ -271,4 +275,16 @@ def build_brief(rows: list[dict[str, Any]], chains: tuple[str, ...]) -> Brief:
             sorted({r["run_id"] for r in rows if r.get("date") == current and r.get("run_id")})
         ),
         position_base={c: base[c] for c in change},
+        chains_priced=len({c for (_, d, c) in store_prices if d == current}),
+        stores_priced=len(
+            {
+                r["store_id"]
+                for r in rows
+                if r.get("date") == current
+                and r.get("price") is not None
+                and r.get("chain") in chains
+                and r.get("store_id")
+            }
+        ),
+        goods_priced=len({g for (g, d, _) in store_prices if d == current}),
     )

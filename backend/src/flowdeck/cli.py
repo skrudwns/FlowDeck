@@ -26,7 +26,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from flowdeck.brief import scoring, track_record
+from flowdeck.brief import data_status, scoring, track_record
 from flowdeck.brief.answers import answers_json, brief_answers
 from flowdeck.brief.cards import POSITION_LOOKBACK, build_brief
 from flowdeck.brief.render import render_csv, render_markdown
@@ -422,14 +422,16 @@ def _brief(
             session.commit()
             print(f"지난 카드 채점 {scored}건, 이번 카드 새로 남김 {recorded}건")
         live = track_record.live_records(session)
+        context = data_status.load_context(session, brief)
     downgrades = {r.kind: track_record.downgrade_text(r) for r in live if r.downgraded}
-    out.write_text(render_markdown(brief, label, keywords, goods, live=live), encoding="utf-8")
+    text = render_markdown(brief, label, keywords, goods, live=live, context=context)
+    out.write_text(text, encoding="utf-8")
     print(f"저장: {out} (상품 {len(brief.cards)}개, 조사일 {brief.date})")
     if csv_path:
         csv_path.write_text(render_csv(brief), encoding="utf-8")
         print(f"저장: {csv_path}")
     if answers_path:
-        items = brief_answers(brief, downgrades)
+        items = brief_answers(brief, downgrades, context)
         answers_path.write_text(answers_json(items), encoding="utf-8")
         print(f"저장: {answers_path} (답 항목 {len(items)}개)")
     return 0
