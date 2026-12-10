@@ -45,11 +45,28 @@ row = 'rows.append({"d": d, "hit": int(bool(winners & best)), "base": int(bool(h
 assert row in head
 head = head.replace(row, row[:-2] + ', "tie": int(len(best) > 1)})')
 
+# 보정 판단용으로 구간을 반올림 전 값으로도 남긴다 (표시만 바꾼다)
+shown = '"구간": f"{lo:.3f}~{hi:.3f}",'
+assert shown in head
+head = head.replace(shown, shown + ' "lo": lo, "hi": hi,')
+
 ns: dict = {"__file__": str(HERE / "an0010.py"), "CAPTURE": {}, "OBS": OBS}
 exec(compile(head, "an0010_frozen", "exec"), ns)
 results = pd.DataFrame(ns["results"])
 print()
-print(results.to_string(index=False))
+print(results.drop(columns=["lo", "hi"]).to_string(index=False))
+
+# 보정: 카드 목록이 말하는 적중률이 블라인드 95% 구간 안에 드나 (주 시험 셋)
+STATED = {"C1 ": 0.754, "C1b": 0.847, "E1 ": 0.814}
+print()
+for _, r in results.iterrows():
+    stated = next((v for k, v in STATED.items() if r["카드"].startswith(k)), None)
+    if stated is not None:
+        inside = r["lo"] <= stated <= r["hi"]
+        print(
+            f"{r['카드']}: 말한 적중률 {stated:.3f}, 구간 {r['lo']:.4f}~{r['hi']:.4f} → "
+            f"{'안' if inside else '밖'}"
+        )
 
 # %% 보조: 공동 1위를 틀림으로 칠 때, 3개 조사일 이동 블록 차이 구간 (등급에 쓰지 않는다)
 
