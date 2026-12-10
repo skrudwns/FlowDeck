@@ -22,3 +22,7 @@ htmlcov/
 
 # 로컬 미리보기 서버 설정 (개인 경로가 들어 있다)
 .claude/launch.json
+
+# 구독 설정: 예시만 커밋한다 (ADR-0021). 실제 사용자 설정은 공개 저장소에 두지 않는다
+backend/subscriptions/*.toml
+!backend/subscriptions/example-*.toml

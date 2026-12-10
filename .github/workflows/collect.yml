@@ -135,7 +135,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/brief"
           # --record: 이번 카드를 남기고, 다음 조사일이 들어온 지난 카드를 채점한다 (ADR-0020)
-          uv run flowdeck brief --record --out "$RUNNER_TEMP/brief/brief.md" --csv "$RUNNER_TEMP/brief/brief.csv" --answers "$RUNNER_TEMP/brief/answers.json"
+          # --subscriptions: 구독 설정(예시만 커밋)마다 맞춤 브리프 (ADR-0021 2단계)
+          uv run flowdeck brief --record --out "$RUNNER_TEMP/brief/brief.md" --csv "$RUNNER_TEMP/brief/brief.csv" --answers "$RUNNER_TEMP/brief/answers.json" --subscriptions subscriptions --subscription-out "$RUNNER_TEMP/brief/subscriptions"
           cat "$RUNNER_TEMP/brief/brief.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: 브리프 파일 남기기
