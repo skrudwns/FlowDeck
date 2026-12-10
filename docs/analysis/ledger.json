@@ -623,6 +623,25 @@
      "unit": "관측"
     }
    ]
+  },
+  {
+   "analysis": "AN-0014",
+   "title": "우리 분석 시스템은 목적, 데이터, 정확성 설계에서 타당한가",
+   "path": "docs/analysis/0014-validity-review.md",
+   "status": "사후",
+   "has_table": false,
+   "marks": [],
+   "rules": {
+    "sha": "8eebbf5b331374d189b8802235807048551e5f5e",
+    "day": "2026-12-11"
+   },
+   "results": {
+    "sha": "8eebbf5b331374d189b8802235807048551e5f5e",
+    "day": "2026-12-11"
+   },
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": []
   }
  ]
 }
