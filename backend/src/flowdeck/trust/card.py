@@ -13,7 +13,8 @@ import math
 
 from flowdeck.brief.catalog import DATA_SOURCES, PURPOSES, Insight
 from flowdeck.brief.scoring import SCORED_KINDS, LiveRate
-from flowdeck.trust.ledger import GRADES, Note, signals_by_id, totals
+from flowdeck.trust.check import parse_pct, parse_pp_range
+from flowdeck.trust.ledger import GRADES, Note, Signal, signals_by_id, totals
 
 FORBIDDEN = ("확실", "반드시", "보장", "틀림없", "무조건")
 
@@ -79,6 +80,7 @@ def _prediction_rows(insight: Insight, notes: list[Note], live: LiveRate | None)
         better += f" (차이 구간 {signal.diff})"
     rows.append(_row("무엇보다 나은가", better))
     rows.append(_row("몇 번 쟀나", f"판정 {insight.judged:,}건, 조사일 {insight.dates}개"))
+    rows.append(_row("등급 이유", grade_reason(insight, signal)))
     registered = (
         f"{note.status}. 규칙 커밋 {note.rules.short} ({note.rules.day}) → "
         f"결과 커밋 {note.results.short} ({note.results.day}), 대장 신호 {signal.id}"
@@ -91,6 +93,37 @@ def _prediction_rows(insight: Insight, notes: list[Note], live: LiveRate | None)
     rows.append(_row("같이 시험한 것", f"대장의 신호 {sum(t.values())}개: {tested}"))
     rows.append(_row("실제로는", _live_text(insight.key, live)))
     return rows
+
+
+# AN-0010 등급 규칙: 판정한 조사일이 이만큼 안 되면 구간을 믿지 않는다
+MIN_DATES = 10
+
+
+def grade_reason(insight: Insight, signal: Signal) -> str:
+    """등급이 왜 그렇게 나왔는지 대장 숫자로 (ADR-0025 8절, AN-0010 규칙)."""
+    threshold = parse_pct(signal.threshold)
+    diff = parse_pp_range(signal.diff)
+    gap = (insight.rate - insight.baseline) * 100
+    if insight.observation_only:
+        return (
+            f"단순 규칙({_pct(insight.baseline)})보다 낫지 않다(차이 {gap:+.1f}%p). "
+            "적중률을 쓰지 않고 관측 사실로만 쓴다"
+        )
+    if insight.grade == "verified":
+        return (
+            f"검증됨: 구간 하한 {_pct(insight.low)} ≥ 기준 {threshold:.0%}, "
+            f"기준선과의 차이 구간 하한 {diff[0] * 100:+.1f}%p > 0, 조사일 {insight.dates}개"
+        )
+    reasons = []
+    if insight.dates < MIN_DATES:
+        reasons.append(
+            f"판정한 조사일이 {insight.dates}개로 {MIN_DATES}개 미만이라 구간을 믿지 않는다"
+        )
+    if insight.low is not None and threshold is not None and insight.low < threshold:
+        reasons.append(f"구간 하한 {_pct(insight.low)}가 기준 {threshold:.0%}보다 낮다")
+    if diff is not None and diff[0] <= 0:
+        reasons.append(f"기준선과의 차이 구간 하한이 {diff[0] * 100:+.1f}%p로 0보다 크지 않다")
+    return "근거 약함: " + "; ".join(reasons or ["점추정만 기준을 넘었다"])
 
 
 def _live_text(key: str, live: LiveRate | None) -> str:

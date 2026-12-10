@@ -4,6 +4,7 @@ import csv
 import io
 import math
 
+from flowdeck.brief import explain
 from flowdeck.brief.cards import (
     MIN_CHAINS,
     POSITION_LOOKBACK,
@@ -202,6 +203,23 @@ def _live_section(live: list[LiveRate] | None) -> list[str]:
     return lines
 
 
+def _why_section(
+    brief: Brief, picked: list[ProductCard], keywords: list[str], goods: list[str]
+) -> list[str]:
+    """관심 상품마다 왜 이 답인가, 답하지 못한 것은 이유 (ADR-0025 8절)."""
+    lines = []
+    if picked:
+        lines += ["", "### 왜 이 답인가", ""]
+        lines += [f"- **{c.name}**: {explain.cheapest(c, brief)['text']}" for c in picked]
+        lines += ["", f"출처: {explain.provenance(brief)['text']}"]
+    missing = explain.unanswered(brief, keywords, goods)
+    if missing:
+        lines += ["", "### 답하지 못한 것", ""]
+        for m in missing:
+            lines.append(f"- **{m['name']}**: " + "; ".join(m["reasons"]))
+    return lines
+
+
 def render_markdown(
     brief: Brief,
     run_label: str,
@@ -245,6 +263,7 @@ def render_markdown(
         picked = [c for c in cards if _matches(c, keywords, goods)]
         lines += ["", f"## 관심 상품 ({len(picked)}개)", ""]
         lines += _product_table(picked) if picked else ["맞는 상품이 없다."]
+        lines += _why_section(brief, picked, keywords, goods)
         ranking = _unit_ranking(brief, picked)
         if ranking:
             lines += ["", "## 관심 상품과 같은 분류의 단위가격 순위"] + ranking
