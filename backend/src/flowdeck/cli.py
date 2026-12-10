@@ -26,7 +26,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from flowdeck.brief import scoring
+from flowdeck.brief import scoring, track_record
 from flowdeck.brief.answers import answers_json, brief_answers
 from flowdeck.brief.cards import POSITION_LOOKBACK, build_brief
 from flowdeck.brief.render import render_csv, render_markdown
@@ -152,11 +152,22 @@ def main(argv: list[str] | None = None) -> int:
     trust_card = trust.add_parser("card", help="인사이트 근거 카드 보기")
     trust_card.add_argument("key", help="카드 목록 키 (예: confirmed)")
     trust_card.add_argument("--live", action="store_true", help="DB의 실제 적중률을 같이 보인다")
+    trust.add_parser("changes", help="인사이트의 바뀐 기록 (감시 상태, 되돌림)")
+    trust_restore = trust.add_parser(
+        "restore", help="자동 강등한 카드를 사람이 확인하고 되돌린다 (ADR-0021)"
+    )
+    trust_restore.add_argument("key", help="카드 목록 키 (예: confirmed)")
+    trust_restore.add_argument("--reason", required=True, help="되돌리는 이유 (기록에 남는다)")
+    trust_restore.add_argument("--link", help="근거 링크 (분석 노트, PR 등)")
 
     args = parser.parse_args(argv)
     if args.command == "openapi":
         return _openapi(args.out)
-    if args.command == "trust" and not getattr(args, "live", False):
+    if (
+        args.command == "trust"
+        and args.action in ("ledger", "check", "card")
+        and not args.__dict__.get("live")
+    ):
         return _trust(args, None)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     session_factory = make_session_factory(make_engine())
@@ -400,17 +411,25 @@ def _brief(
         brief = build_brief(rows, CHAMGAGYEOK_CHAINS)
         if record:
             scored = scoring.score_claims(session, CHAMGAGYEOK_CHAINS)
-            recorded = scoring.record_claims(session, brief)
+            session.flush()
+            live = track_record.live_records(session)
+            for change in track_record.record_changes(session, live):
+                print(f"감시: {change.insight} {change.old} → {change.new} ({change.reason})")
+            # 강등한 카드는 이번 브리프부터 관측으로만 보이지만 기록은 남긴다(ADR-0021).
+            # 적중률을 말하지 않았으니 말한 적중률은 비운다
+            silent = frozenset(r.kind for r in live if r.downgraded)
+            recorded = scoring.record_claims(session, brief, silent)
             session.commit()
             print(f"지난 카드 채점 {scored}건, 이번 카드 새로 남김 {recorded}건")
-        live = scoring.live_rates(session)
+        live = track_record.live_records(session)
+    downgrades = {r.kind: track_record.downgrade_text(r) for r in live if r.downgraded}
     out.write_text(render_markdown(brief, label, keywords, goods, live=live), encoding="utf-8")
     print(f"저장: {out} (상품 {len(brief.cards)}개, 조사일 {brief.date})")
     if csv_path:
         csv_path.write_text(render_csv(brief), encoding="utf-8")
         print(f"저장: {csv_path}")
     if answers_path:
-        items = brief_answers(brief)
+        items = brief_answers(brief, downgrades)
         answers_path.write_text(answers_json(items), encoding="utf-8")
         print(f"저장: {answers_path} (답 항목 {len(items)}개)")
     return 0
@@ -437,16 +456,34 @@ def _trust(args, session_factory) -> int:
             print(f"- {problem}")
         print("문제 없음" if not problems else f"문제 {len(problems)}개")
         return 1 if problems else 0
+    if args.action == "changes":
+        with session_factory() as session:
+            rows = track_record.changes(session)
+        for c in rows:
+            link = f" {c.link}" if c.link else ""
+            day = f"{c.changed_at:%Y-%m-%d}"
+            print(f"{day} {c.insight} {c.field}: {c.old} → {c.new} ({c.reason}){link}")
+        print(f"기록 {len(rows)}개")
+        return 0
     if args.key not in CATALOG:
         print(f"모르는 카드: {args.key}. 있는 것: {', '.join(CATALOG)}")
         return 2
-    live = None
-    if session_factory is not None:
-        from flowdeck.brief.scoring import live_rates
-
+    if args.action == "restore":
         with session_factory() as session:
-            live = next((r for r in live_rates(session) if r.kind == args.key), None)
-    print(render_card(CATALOG[args.key], load_ledger(root), live))
+            try:
+                change = track_record.restore(session, args.key, args.reason, args.link)
+            except ValueError as e:
+                print(e)
+                return 1
+            session.commit()
+            print(f"{change.insight}: {change.old} → {change.new} ({change.reason})")
+        return 0
+    live, history = None, None
+    if session_factory is not None:
+        with session_factory() as session:
+            live = next((r for r in track_record.live_records(session) if r.kind == args.key), None)
+            history = track_record.changes(session, args.key)
+    print(render_card(CATALOG[args.key], load_ledger(root), live, history))
     return 0
 
 
