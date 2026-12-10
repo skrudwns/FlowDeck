@@ -202,3 +202,15 @@ def test_sourcing_card_states_scope():
     rows = dict(card_rows(CATALOG["confirmed"], load_ledger(find_root()), None, None))
     assert "질문 틀: 대형 체인 소매가 비교" in rows["무엇에 답하나"]
     assert "매입가는 답하지 않는다" in rows["무엇에 답하나"]
+
+
+def test_card_shows_blind_holdout():
+    # 블라인드 시험 결과는 근거 카드의 따로 된 줄에 적는다 (AN-0015)
+    notes = load_ledger(find_root())
+    rows = dict(card_rows(CATALOG["current"], notes, None, None))
+    assert "79.7%" in rows["처음 보는 기간에서는"]
+    assert "사후 분석" in rows["처음 보는 기간에서는"]
+    rows = dict(card_rows(CATALOG["confirmed"], notes, None, None))
+    assert "사후 분석" not in rows["처음 보는 기간에서는"]
+    rows = dict(card_rows(CATALOG["rise_kept"], notes, None, None))
+    assert "처음 보는 기간에서는" not in rows

@@ -27,6 +27,8 @@ STORES = "체인마다 점포 1~2곳(12곳)만 본다. 점포마다 가격이 �
 # 점포마다 가격이 다른 체인 (AN-0003). 이 체인을 이름 붙인 답은 "조사한 점포 기준"이라고 적는다
 VARIED_CHAINS = ("롯데슈퍼", "농협")
 GAP = "조사가 대체로 2주 간격이라 그 사이의 짧은 할인은 보이지 않는다"
+# AN-0015 블라인드 시험의 자료: 규칙을 정할 때 가격을 보지 않은 기간
+BLIND_PERIOD = "2021-01 ~ 2024-10 자료(조사일 121개, 점포 12곳 중 10곳이 다름)"
 
 # 질문 틀 (ADR-0021). 키 → 사람이 읽는 이름. 키는 API가 쓰므로 이름이 바뀌어도 그대로 둔다
 PURPOSES = {
@@ -81,6 +83,12 @@ class Insight:
     tie_share: float | None = None
     strict_rate: float | None = None
     strict_baseline: float | None = None
+    # 규칙을 정할 때 보지 않은 기간의 적중률과 95% 구간 (AN-0015). 말하는 적중률이 그 구간 밖이면
+    # blind_outside를 켜고 구간도 적는다 (AN-0015 규칙 절의 "제품에 반영")
+    blind_rate: float | None = None
+    blind_low: float | None = None
+    blind_high: float | None = None
+    blind_outside: bool = False
     # 아래는 근거 카드 (ADR-0025 1절)
     question: str = ""  # 무엇에 답하나, 한 문장
     rule: str = ""  # 어떻게 쟀나: 판정 규칙 또는 계산
@@ -113,6 +121,8 @@ class Insight:
         )
         if self.tie_share is not None:
             text += ". " + self.tie_text()
+        if self.blind_rate is not None:
+            text += ". " + self.blind_text()
         if self.grade == "weak":
             text = f"근거 약함(판정 {self.judged}건, 조사일 {self.dates}개). " + text
         return text
@@ -122,6 +132,16 @@ class Insight:
         return (
             f"가장 싸거나 같은 값이면 맞음으로 쳤다. 맞은 것의 {self.tie_share:.0%}는 공동 1위였고,"
             f" 빼면 {self.strict_rate:.1%}(단순 규칙 {self.strict_baseline:.1%})"
+        )
+
+    def blind_text(self) -> str:
+        """처음 보는 기간의 적중률. 말하는 적중률이 그 구간 밖이면 구간과 방향도."""
+        text = f"규칙을 정할 때 보지 않은 {BLIND_PERIOD}에서는 {self.blind_rate:.1%}"
+        if not self.blind_outside:
+            return text + "가 맞았다"
+        side = "높았다" if self.blind_rate > self.rate else "낮았다"
+        return (
+            text + f"(95% 구간 {self.blind_low:.1%}~{self.blind_high:.1%})로 앞의 적중률보다 {side}"
         )
 
 
@@ -136,8 +156,9 @@ CATALOG: dict[str, Insight] = {
             answers=("sourcing",), requires="이번·이전 조사 모두 체인 3곳 이상",
             rate=0.847, low=0.831, high=0.861,
             baseline=0.746, baseline_rule="'그 상품에서 가장 자주 최저가였던 체인'이라고 찍는 규칙",
-            grade="verified", judged=11942, dates=46, source="AN-0008, AN-0010, AN-0014",
+            grade="verified", judged=11942, dates=46, source="AN-0008, AN-0010, AN-0014, AN-0015",
             tie_share=0.295, strict_rate=0.597, strict_baseline=0.504,
+            blind_rate=0.851, blind_low=0.839, blind_high=0.864,
             question="두 조사 연속 가장 쌌던 체인이 다음 조사에도 가장 쌀까",
             rule="다음 조사일에 체인 3곳 이상 가격이 있을 때, 이름 붙인 체인이"
             " 다음 조사에도 가장 싸면 맞음(공동 1위 인정)",
@@ -149,8 +170,9 @@ CATALOG: dict[str, Insight] = {
             answers=("sourcing",), requires="이번 조사 체인 3곳 이상",
             rate=0.754, low=0.736, high=0.772,
             baseline=0.674, baseline_rule="'그 상품에서 가장 자주 최저가였던 체인'이라고 찍는 규칙",
-            grade="verified", judged=16780, dates=47, source="AN-0008, AN-0010, AN-0014",
+            grade="verified", judged=16780, dates=47, source="AN-0008, AN-0010, AN-0014, AN-0015",
             tie_share=0.266, strict_rate=0.553, strict_baseline=0.476,
+            blind_rate=0.797, blind_low=0.780, blind_high=0.812, blind_outside=True,
             question="이번 조사에서 가장 싼 체인이 다음 조사에도 가장 쌀까",
             rule="다음 조사일에 체인 3곳 이상 가격이 있을 때, 이름 붙인 체인이"
             " 다음 조사에도 가장 싸면 맞음(공동 1위 인정)",
@@ -162,8 +184,10 @@ CATALOG: dict[str, Insight] = {
             answers=("substitute",), requires="같은 분류·같은 기준량 상품 3개 이상",
             rate=0.814, low=0.794, high=0.835,
             baseline=0.744, baseline_rule="'그 분류에서 가장 자주 최저였던 상품'이라고 찍는 규칙",
-            grade="verified", judged=2881, dates=47, source="AN-0009, AN-0010, AN-0014",
+            grade="verified", judged=2881, dates=47, source="AN-0009, AN-0010, AN-0014, AN-0015",
             tie_share=0.080, strict_rate=0.749, strict_baseline=0.679,
+            # 반올림 전 구간 하한 81.43%로 말하는 81.4%가 0.03%p 밖 (AN-0015 보정 표)
+            blind_rate=0.831, blind_low=0.814, blind_high=0.849, blind_outside=True,
             question="같은 분류에서 단위가격이 가장 싼 상품이 다음 조사에도 가장 쌀까",
             rule="같은 분류·같은 기준량 상품 3개 이상일 때, 다음 조사에도 단위가격 최저면 맞음"
             "(공동 1위 인정)",
