@@ -13,6 +13,7 @@
 - 기준선보다 낫지 않은 카드는 적중률을 쓰지 않고 관측 사실만 쓴다(observation_only)
 """
 
+import math
 from dataclasses import dataclass
 
 # 근거 카드에 적는 자료 출처와 이용 조건 표시 (ADR-0024, ADR-0025 6절)
@@ -32,6 +33,17 @@ PURPOSES = {
     "watch": "가격 변동 감시",
     "my_price": "내 가격 점검",
 }
+
+
+def _tenths(x: float) -> int:
+    return math.floor(x * 10 + 0.5)
+
+
+def per_ten(low: float, high: float | None = None) -> str:
+    """자연 빈도: 0.831~0.861 → "10번 중 8~9번"."""
+    lo = _tenths(low)
+    hi = _tenths(high) if high is not None else lo
+    return f"10번 중 {lo}번" if lo == hi else f"10번 중 {lo}~{hi}번"
 
 
 @dataclass(frozen=True)
@@ -77,7 +89,11 @@ class Insight:
             return "조사일의 관측값. 앞으로 어떻게 될지 말하지 않는다"
         if self.observation_only:
             return "관측 사실. 단순 규칙보다 나은 예측이 아니라 적중률은 적지 않는다"
-        span = f", 95% 구간 {self.low:.0%}~{self.high:.0%}" if self.low is not None else ""
+        span = (
+            f", 95% 구간 {self.low:.0%}~{self.high:.0%}({per_ten(self.low, self.high)})"
+            if self.low is not None
+            else ""
+        )
         text = (
             f"지난 2년 자료로 되짚어 보면 다음 조사에도 {self.rate:.1%}가 맞았다{span}. "
             f"{self.baseline_rule}은 {self.baseline:.1%}"

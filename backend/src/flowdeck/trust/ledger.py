@@ -16,6 +16,7 @@
 신호 표는 노트의 "## 대장" 절에 둔다. 결과 절 뒤라 규칙 영역을 바꾸지 않는다.
 """
 
+import json
 import re
 import subprocess
 from dataclasses import dataclass, field
@@ -24,6 +25,8 @@ from pathlib import Path
 
 NOTES_DIR = Path("docs/analysis")
 LEDGER_PATH = NOTES_DIR / "LEDGER.md"
+# 같은 대장을 git 없이 읽는 곳(API)을 위한 구조화된 사본
+LEDGER_JSON_PATH = NOTES_DIR / "ledger.json"
 NOTE_NAME = re.compile(r"^(\d{4})-.+\.md$")
 GRADES = ("검증됨", "근거 약함", "탈락", "통과", "기술 통계")
 SIGNAL_COLUMNS = (
@@ -239,6 +242,58 @@ def load_note(root: Path, path: Path) -> Note:
 
 def load_ledger(root: Path) -> list[Note]:
     return [load_note(root, p) for p in note_paths(root)]
+
+
+def _commit_dict(c: Commit | None) -> dict | None:
+    return {"sha": c.sha, "day": c.day.isoformat()} if c else None
+
+
+def _commit_from(d: dict | None) -> Commit | None:
+    return Commit(d["sha"], date.fromisoformat(d["day"])) if d else None
+
+
+def to_json(notes: list[Note]) -> str:
+    """대장을 JSON으로. `flowdeck trust ledger --write`가 LEDGER.md와 같이 쓴다."""
+    data = [
+        {
+            "analysis": n.analysis, "title": n.title, "path": n.path, "status": n.status,
+            "has_table": n.has_table, "marks": list(n.marks),
+            "rules": _commit_dict(n.rules), "results": _commit_dict(n.results),
+            "rule_changes": [_commit_dict(c) for c in n.rule_changes],
+            "acknowledged": [_commit_dict(c) for c in n.acknowledged],
+            "signals": [
+                {f: getattr(s, f) for f in Signal.__dataclass_fields__} for s in n.signals
+            ],
+        }
+        for n in notes
+    ]  # fmt: skip
+    return json.dumps({"notes": data}, ensure_ascii=False, indent=1) + "\n"
+
+
+def from_json(text: str) -> list[Note]:
+    notes = []
+    for d in json.loads(text)["notes"]:
+        notes.append(
+            Note(
+                analysis=d["analysis"], title=d["title"], path=d["path"],
+                signals=tuple(Signal(**s) for s in d["signals"]), marks=tuple(d["marks"]),
+                rules=_commit_from(d["rules"]), results=_commit_from(d["results"]),
+                rule_changes=tuple(_commit_from(c) for c in d["rule_changes"]),
+                acknowledged=tuple(_commit_from(c) for c in d["acknowledged"]),
+                has_table=d["has_table"], status=d["status"],
+            )
+        )  # fmt: skip
+    return notes
+
+
+def package_root() -> Path:
+    """이 패키지가 든 저장소의 맨 위 (backend/src/flowdeck/trust/ledger.py에서 네 칸 위)."""
+    return Path(__file__).resolve().parents[4]
+
+
+def read_ledger_json(root: Path | None = None) -> list[Note]:
+    """git 없이 대장을 읽는다 (API)."""
+    return from_json(((root or package_root()) / LEDGER_JSON_PATH).read_text())
 
 
 def signals_by_id(notes: list[Note]) -> dict[str, tuple[Signal, Note]]:

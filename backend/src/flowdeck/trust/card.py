@@ -9,9 +9,7 @@
 - "확실", "반드시", "보장" 같은 말은 쓰지 않는다(FORBIDDEN, 테스트가 막는다).
 """
 
-import math
-
-from flowdeck.brief.catalog import DATA_SOURCES, PURPOSES, Insight
+from flowdeck.brief.catalog import DATA_SOURCES, PURPOSES, Insight, per_ten
 from flowdeck.brief.scoring import SCORED_KINDS
 from flowdeck.brief.track_record import DOWNGRADED, LiveRecord
 from flowdeck.brief.track_record import MIN_DATES as LIVE_MIN_DATES
@@ -21,23 +19,12 @@ from flowdeck.trust.ledger import FDR_Q, GRADES, Note, Signal, fdr, signals_by_i
 FORBIDDEN = ("확실", "반드시", "보장", "틀림없", "무조건")
 
 
-def _tenths(x: float) -> int:
-    return math.floor(x * 10 + 0.5)
-
-
-def per_ten(low: float, high: float | None = None) -> str:
-    """자연 빈도: 0.831~0.861 → "10번 중 8~9번"."""
-    lo = _tenths(low)
-    hi = _tenths(high) if high is not None else lo
-    return f"10번 중 {lo}번" if lo == hi else f"10번 중 {lo}~{hi}번"
-
-
 def _pct(x: float) -> str:
     return f"{x:.1%}"
 
 
-def _row(name: str, value: str) -> str:
-    return f"| {name} | {value} |"
+def _row(name: str, value: str) -> tuple[str, str]:
+    return (name, value)
 
 
 def render_card(
@@ -47,30 +34,40 @@ def render_card(
     history: list | None = None,
 ) -> str:
     """history: 그 인사이트의 바뀐 기록(InsightChange). None이면 DB를 보지 않은 카드."""
-    purposes = ", ".join(PURPOSES[p] for p in insight.answers)
-    lines = [
-        f"# 근거 카드: {insight.name}",
-        "",
-        "| 칸 | 내용 |",
-        "|---|---|",
-        _row("무엇에 답하나", f"{insight.question} (질문 틀: {purposes})"),
-        _row("종류", insight.label),
-        _row("어떻게 쟀나", insight.rule),
-        _row("잰 자료", insight.period),
-    ]
-    if insight.kind == "prediction":
-        lines += _prediction_rows(insight, notes, live)
-    else:
-        lines.append(_row("얼마나 맞았나", "관측값이다. 앞으로 어떻게 될지 말하지 않는다"))
-    lines.append(_row("자료", "; ".join(DATA_SOURCES[k] for k in insight.data)))
-    lines.append(_row("바뀐 기록", _history_text(history)))
+    lines = [f"# 근거 카드: {insight.name}", "", "| 칸 | 내용 |", "|---|---|"]
+    lines += [f"| {name} | {value} |" for name, value in card_rows(insight, notes, live, history)]
     lines += ["", "## 언제 틀리나", ""]
     lines += [f"- {limit}" for limit in insight.limits]
     lines += ["", f"출처: {insight.source}", ""]
     return "\n".join(lines)
 
 
-def _prediction_rows(insight: Insight, notes: list[Note], live: LiveRecord | None) -> list[str]:
+def card_rows(
+    insight: Insight,
+    notes: list[Note],
+    live: LiveRecord | None = None,
+    history: list | None = None,
+) -> list[tuple[str, str]]:
+    """근거 카드의 칸과 내용. 마크다운 카드와 API가 같이 쓴다."""
+    purposes = ", ".join(PURPOSES[p] for p in insight.answers)
+    rows = [
+        _row("무엇에 답하나", f"{insight.question} (질문 틀: {purposes})"),
+        _row("종류", insight.label),
+        _row("어떻게 쟀나", insight.rule),
+        _row("잰 자료", insight.period),
+    ]
+    if insight.kind == "prediction":
+        rows += _prediction_rows(insight, notes, live)
+    else:
+        rows.append(_row("얼마나 맞았나", "관측값이다. 앞으로 어떻게 될지 말하지 않는다"))
+    rows.append(_row("자료", "; ".join(DATA_SOURCES[k] for k in insight.data)))
+    rows.append(_row("바뀐 기록", _history_text(history)))
+    return rows
+
+
+def _prediction_rows(
+    insight: Insight, notes: list[Note], live: LiveRecord | None
+) -> list[tuple[str, str]]:
     rows = []
     signal, note = signals_by_id(notes)[insight.signal]
     if insight.low is not None:
