@@ -179,3 +179,123 @@ class JobOut(BaseModel):
     pending_request: RunRequestOut | None
     # 지금 수동 실행을 요청할 수 없는 이유. 요청할 수 있으면 비어 있다
     manual_run_blocked: str | None
+
+
+# ---------- 신뢰도 (ADR-0025) ----------
+
+
+class InsightOut(BaseModel):
+    """카드 목록의 인사이트 하나와 지금 보이는 등급."""
+
+    key: str
+    name: str
+    label: str  # 관측 / 검증된 예측 / 근거 약한 예측
+    question: str
+    rate: float | None
+    low: float | None
+    high: float | None
+    baseline: float | None
+    signal: str | None
+    # 실제 성적 감시 상태 (채점하는 카드만): 정상 / 주의 / 강등 / 채점 전
+    monitor: str | None = None
+
+
+class EvidenceRow(BaseModel):
+    field: str
+    value: str
+
+
+class EvidenceOut(BaseModel):
+    """근거 카드 한 장. 칸 순서는 마크다운 카드와 같다."""
+
+    key: str
+    name: str
+    label: str
+    rows: list[EvidenceRow]
+    limits: list[str]
+    source: str
+
+
+class AnalysisOut(BaseModel):
+    """사전 등록 대장의 분석 하나."""
+
+    analysis: str
+    title: str
+    path: str
+    status: str  # 사전 등록 / 사후 / 결과 전 / 규칙 변경 확인 필요
+    rules_commit: str | None
+    rules_day: str | None
+    results_commit: str | None
+    results_day: str | None
+    acknowledged: list[str]
+    unacknowledged: list[str]
+    marks: list[str]
+
+
+class SignalOut(BaseModel):
+    """대장의 신호 하나. 떨어진 것도 지우지 않는다."""
+
+    id: str
+    name: str
+    grade: str
+    rate: str
+    interval: str
+    threshold: str
+    baseline: str
+    diff: str
+    p: str
+    multiple_testing: str | None  # 통과 / 못 넘음 / 묶음에 들지 않음(None)
+    judged: str
+    units: str
+    analysis_status: str
+
+
+class LiveOut(BaseModel):
+    """내보낸 카드의 실제 성적 (ADR-0025 5절)."""
+
+    kind: str
+    name: str
+    briefs: int
+    judged: int
+    hits: int
+    rate: float | None
+    interval: list[float] | None  # [하한, 상한], 조사일 10개 이상일 때만
+    sequence: list[float] | None  # [하한, 상한], 95% 신뢰 수열
+    status: str
+    reason: str
+    stated_rate: float | None
+    backtest: float
+    baseline: float
+    brier: float | None
+    brier_baseline: float | None
+    skill: float | None
+    # 같은 카드에 단순 규칙을 썼을 때와의 짝 비교 (AN-0014). 짝지은 카드가 없으면 None
+    paired: int
+    baseline_live: float | None
+    paired_diff: float | None
+    paired_interval: list[float] | None  # [하한, 상한], 짝지은 조사일 10개 이상일 때만
+    paired_sequence: list[float] | None  # [하한, 상한], 차이의 95% 신뢰 수열
+
+
+class ChangeOut(_FromORM):
+    changed_at: datetime
+    insight: str
+    field: str
+    old: str | None
+    new: str
+    reason: str
+    link: str | None
+
+
+class TrustOut(BaseModel):
+    """신뢰도 한눈에: 인사이트, 실제 성적, 사전 등록 대장, 시험한 신호, 다중 검정, 바뀐 기록."""
+
+    insights: list[InsightOut]
+    live: list[LiveOut]
+    analyses: list[AnalysisOut]
+    signals: list[SignalOut]
+    totals: dict[str, int]
+    fdr_q: float
+    fdr_family: int
+    fdr_passed: int
+    changes: list[ChangeOut]

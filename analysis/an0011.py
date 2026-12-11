@@ -102,6 +102,11 @@ for e in events:
 rng = np.random.default_rng(0)
 
 
+def p_value(diffs) -> float:
+    """한쪽 부트스트랩 p값: 기준선과의 차이가 0 이하인 재표본 비율 (ADR-0025 4절). 0이 되지 않게 +1."""
+    return (sum(d <= 0 for d in diffs) + 1) / (len(diffs) + 1)
+
+
 def boot(rows, base=None):
     by = defaultdict(lambda: [0, 0])
     for r in rows:
@@ -119,6 +124,7 @@ def boot(rows, base=None):
             diffs.append(h / n - b)
     lo, hi = np.percentile(rates, [2.5, 97.5])
     d = tuple(np.percentile(diffs, [2.5, 97.5])) if base else None
+    boot.p = p_value(diffs) if base else None
     return rate, lo, hi, d, len(keys)
 
 
@@ -136,7 +142,7 @@ elif n_events >= 10 and lo >= H1_THRESHOLD and d[0] > 0:
 else:
     grade = "약함"
 print(f"H1 곧 오른다: {rate:.3f} ({lo:.3f}~{hi:.3f}), 판정 {len(h1)}, 발표 {n_events}개")
-print(f"   기준선 {base_rate:.3f}, 차이 구간 {d[0]:+.3f}~{d[1]:+.3f} → {grade}")
+print(f"   기준선 {base_rate:.3f}, 차이 구간 {d[0]:+.3f}~{d[1]:+.3f} → {grade}, p {boot.p:.4f}")
 r2, lo2, hi2, _, n2 = boot(h2)
 print(f"H2 미리 살 틈: {r2:.3f} ({lo2:.3f}~{hi2:.3f}), 상품 {len(h2)}, 발표 {n2}개")
 print("H3 처음 올린 조사(첫 조사=0) 평균:")

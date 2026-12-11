@@ -195,6 +195,7 @@ def recent_rows(session: Session, dates: int = 2) -> list[dict[str, Any]]:
             "category": p.category if p else None,
             "price": o.price,
             "sale": {True: "Y", False: "N"}.get(o.sale),
+            "run_id": o.run_id,
             "total_amount": p.total_amount if p else None,
             "total_unit": p.total_unit if p else None,
             "base_amount": p.base_amount if p else None,

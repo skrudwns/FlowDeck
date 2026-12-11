@@ -47,6 +47,11 @@ def min_set(df: pd.DataFrame) -> pd.DataFrame:
 rng = np.random.default_rng(0)
 
 
+def p_value(diffs) -> float:
+    """한쪽 부트스트랩 p값: 기준선과의 차이가 0 이하인 재표본 비율 (ADR-0025 4절). 0이 되지 않게 +1."""
+    return (sum(d <= 0 for d in diffs) + 1) / (len(diffs) + 1)
+
+
 def evaluate(name: str, ev: pd.DataFrame, threshold: float) -> dict:
     """ev: d(카드를 만든 조사일), hit(0/1), base(기준선 적중, 0~1)."""
     by = ev.groupby("d").agg(hit=("hit", "sum"), base=("base", "sum"), n=("hit", "size"))
@@ -68,7 +73,7 @@ def evaluate(name: str, ev: pd.DataFrame, threshold: float) -> dict:
     out = {
         "카드": name, "적중": round(rate, 3), "구간": f"{lo:.3f}~{hi:.3f}", "기준": threshold,
         "기준선": round(base, 3), "차이 구간": f"{dlo:+.3f}~{dhi:+.3f}", "판정": len(ev),
-        "조사일": len(by), "등급": grade,
+        "조사일": len(by), "등급": grade, "p": round(p_value(diffs), 4),
     }  # fmt: skip
     print(out)
     return out

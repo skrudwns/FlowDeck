@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    PrimaryKeyConstraint,
     SmallInteger,
     String,
     Text,
@@ -288,3 +289,53 @@ class BriefClaim(Base):
     scored_date: Mapped[date | None] = mapped_column(Date)
     # True/False. 채점했지만 판정할 수 없으면(체인 가격이 빠짐) None
     hit: Mapped[bool | None] = mapped_column(Boolean)
+    # 내보낼 때 말한 적중률과 카드 목록 판 (ADR-0025 5절). 이 열이 생기기 전 카드는 None
+    stated_rate: Mapped[float | None] = mapped_column(Float)
+    catalog_version: Mapped[str | None] = mapped_column(String(16))
+    # 같은 상품에 단순 규칙('가장 자주 최저가였던 체인')이 이름 붙였을 체인과 그 판정 (AN-0014).
+    # 같은 카드로 짝지어 실제 기간에도 단순 규칙보다 나은지 본다. 이 열이 생기기 전 카드는 None
+    baseline_chains: Mapped[str | None] = mapped_column(Text)
+    baseline_hit: Mapped[bool | None] = mapped_column(Boolean)
+
+
+class InsightChange(Base):
+    """인사이트의 바뀐 기록 (ADR-0025 7절). 감시 상태(정상/주의/강등), 복귀 등을 남긴다.
+
+    지우지 않는다. 근거 카드와 공개 페이지가 읽는다.
+    """
+
+    __tablename__ = "insight_changes"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    insight: Mapped[str] = mapped_column(String(40), index=True)
+    # 무엇이 바뀌었나: status 등
+    field: Mapped[str] = mapped_column(String(40))
+    old: Mapped[str | None] = mapped_column(Text)
+    new: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    # 근거 링크 (분석 노트, 커밋, PR 등). 감시가 남긴 기록은 비어 있다
+    link: Mapped[str | None] = mapped_column(Text)
+
+
+class CostSeries(Base):
+    """원가 지표 월별 시계열 (ADR-0024). (출처, 계열, 월)마다 한 행.
+
+    출처: worldbank(원자재 가격, 달러), ecos(환율, 소비자·수입·생산자물가지수).
+    계열: World Bank는 원자재 이름, ECOS는 "통계표:항목코드".
+    """
+
+    __tablename__ = "cost_series"
+    __table_args__ = (PrimaryKeyConstraint("source", "series", "period"),)
+
+    source: Mapped[str] = mapped_column(String(20))
+    series: Mapped[str] = mapped_column(String(80))
+    # 그달 1일
+    period: Mapped[date] = mapped_column(Date)
+    name: Mapped[str] = mapped_column(Text)
+    unit: Mapped[str | None] = mapped_column(String(40))
+    value: Mapped[float] = mapped_column(Float)
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("record_runs.id", ondelete="SET NULL"))
+    # run(레코드 실행) 또는 backfill(처음 채워 넣기)
+    origin: Mapped[str] = mapped_column(String(20))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

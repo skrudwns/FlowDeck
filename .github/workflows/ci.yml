@@ -32,6 +32,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          # 사전 등록 대장 확인이 분석 노트의 git 이력 전체를 읽는다 (ADR-0025)
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.3.2
         with:
           working-directory: backend

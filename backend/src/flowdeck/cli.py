@@ -9,6 +9,10 @@ uv run flowdeck records collect --job mockshop-list --mockshop-url http://127.0.
 uv run flowdeck records show --job mockshop-list
 uv run flowdeck records accept 42   # 격리된 실행을 받아들이고 건수 기준을 새로 잡기
 uv run flowdeck records collect --job chamgagyeok-prices   # 새 조사일이 없으면 건너뜀
+uv run flowdeck records collect --job cost-worldbank   # World Bank 원자재 월별 가격 (ADR-0024)
+uv run flowdeck records collect --job cost-ecos        # ECOS 환율·물가지수 (ECOS_KEY 필요)
+uv run flowdeck costs backfill --since 2000-01-01      # 원가 지표 이력 한 번 채워 넣기
+uv run flowdeck costs status
 uv run flowdeck brief --out brief.md --csv brief.csv --keyword 라면 우유
 uv run flowdeck chamgagyeok backfill --since 2024-11-01   # 이력 한 번 채워 넣기 (ADR-0018)
 uv run flowdeck chamgagyeok sync     # 통과한 실행을 관측 테이블로 다시 옮기기
@@ -26,7 +30,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from flowdeck.brief import scoring
+from flowdeck.brief import dashboard, data_status, explain, scoring, subscriptions, track_record
 from flowdeck.brief.answers import answers_json, brief_answers
 from flowdeck.brief.cards import POSITION_LOOKBACK, build_brief
 from flowdeck.brief.render import render_csv, render_markdown
@@ -39,6 +43,9 @@ from flowdeck.chamgagyeok.records import chamgagyeok_source, recent_survey_dates
 from flowdeck.collector import run_collection
 from flowdeck.config import get_settings
 from flowdeck.control import ControlError, add_danawa_product, set_product_active
+from flowdeck.costs import ecos, worldbank
+from flowdeck.costs import store as cost_store
+from flowdeck.costs.records import ECOS_JOB, WORLDBANK_JOB, ecos_source, worldbank_source
 from flowdeck.danawa import SOURCE, danawa_source
 from flowdeck.danawa.client import DanawaClient
 from flowdeck.db import make_engine, make_session_factory
@@ -83,7 +90,9 @@ def main(argv: list[str] | None = None) -> int:
     ).add_subparsers(dest="action", required=True)
     records_collect = records.add_parser("collect", help="레코드 작업 한 번 실행")
     records_collect.add_argument(
-        "--job", choices=[MOCKSHOP_LIST, CHAMGAGYEOK], default=MOCKSHOP_LIST
+        "--job",
+        choices=[MOCKSHOP_LIST, CHAMGAGYEOK, WORLDBANK_JOB, ECOS_JOB],
+        default=MOCKSHOP_LIST,
     )
     records_collect.add_argument("--trigger", choices=["schedule", "manual"], default="manual")
     records_collect.add_argument(
@@ -91,7 +100,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     records_collect.add_argument("--delay", type=float, default=3.0, help="요청 사이 간격(초)")
     records_show = records.add_parser("show", help="마지막 통과 실행의 레코드")
-    records_show.add_argument("--job", choices=[MOCKSHOP_LIST, CHAMGAGYEOK], default=MOCKSHOP_LIST)
+    records_show.add_argument(
+        "--job",
+        choices=[MOCKSHOP_LIST, CHAMGAGYEOK, WORLDBANK_JOB, ECOS_JOB],
+        default=MOCKSHOP_LIST,
+    )
     records_accept = records.add_parser(
         "accept", help="격리된 실행을 확인하고 받아들이기. 그 실행부터 건수 기준을 새로 잡는다"
     )
@@ -109,6 +122,14 @@ def main(argv: list[str] | None = None) -> int:
     cg.add_parser("sync", help="통과한 참가격 실행을 관측 테이블로 다시 옮기기")
     cg.add_parser("status", help="관측 테이블 요약")
 
+    costs = commands.add_parser(
+        "costs", help="원가 지표 시계열: 이력 채워 넣기, 다시 옮기기 (ADR-0024)"
+    ).add_subparsers(dest="action", required=True)
+    costs_backfill = costs.add_parser("backfill", help="World Bank와 ECOS 이력을 한 번에 채워 넣기")
+    costs_backfill.add_argument("--since", type=date.fromisoformat, required=True)
+    costs.add_parser("sync", help="통과한 원가 지표 실행을 시계열 테이블로 다시 옮기기")
+    costs.add_parser("status", help="원가 지표 시계열 요약")
+
     brief = commands.add_parser(
         "brief", help="참가격 마지막 통과 실행으로 생필품 가격 브리프 만들기 (AN-0008)"
     )
@@ -119,6 +140,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     brief.add_argument("--keyword", nargs="*", default=[], help="관심 상품 이름·분류 검색어")
     brief.add_argument("--good", nargs="*", default=[], help="관심 상품 goodId")
+    brief.add_argument(
+        "--subscriptions",
+        type=Path,
+        help="구독 설정(*.toml) 디렉터리. 설정마다 맞춤 브리프 (ADR-0021)",
+    )
+    brief.add_argument(
+        "--subscription-out", type=Path, help="맞춤 브리프를 쓸 디렉터리 (--subscriptions와 같이)"
+    )
     brief.add_argument(
         "--record",
         action="store_true",
@@ -143,10 +172,33 @@ def main(argv: list[str] | None = None) -> int:
     )
     openapi.add_argument("out", type=Path)
 
+    trust = commands.add_parser(
+        "trust", help="신뢰도: 사전 등록 대장, 근거 카드, 확인 (ADR-0025)"
+    ).add_subparsers(dest="action", required=True)
+    trust_ledger = trust.add_parser("ledger", help="분석 노트와 git 이력으로 대장 만들기")
+    trust_ledger.add_argument("--write", action="store_true", help="docs/analysis/LEDGER.md에 쓰기")
+    trust.add_parser("check", help="카드 목록 숫자가 사전 등록된 분석과 맞는지 확인")
+    trust_card = trust.add_parser("card", help="인사이트 근거 카드 보기")
+    trust_card.add_argument("key", help="카드 목록 키 (예: confirmed)")
+    trust_card.add_argument("--live", action="store_true", help="DB의 실제 적중률을 같이 보인다")
+    trust.add_parser("changes", help="인사이트의 바뀐 기록 (감시 상태, 되돌림)")
+    trust_restore = trust.add_parser(
+        "restore", help="자동 강등한 카드를 사람이 확인하고 되돌린다 (ADR-0021)"
+    )
+    trust_restore.add_argument("key", help="카드 목록 키 (예: confirmed)")
+    trust_restore.add_argument("--reason", required=True, help="되돌리는 이유 (기록에 남는다)")
+    trust_restore.add_argument("--link", help="근거 링크 (분석 노트, PR 등)")
+
     args = parser.parse_args(argv)
     if args.command == "openapi":
         return _openapi(args.out)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if (
+        args.command == "trust"
+        and args.action in ("ledger", "check", "card")
+        and not args.__dict__.get("live")
+    ):
+        return _trust(args, None)
+    configure_logging()
     session_factory = make_session_factory(make_engine())
 
     if args.command == "plan":
@@ -169,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
             return _records_accept(session_factory, args.run_id)
         if args.job == CHAMGAGYEOK:
             return _chamgagyeok_collect(session_factory, args.trigger)
+        if args.job in (WORLDBANK_JOB, ECOS_JOB):
+            return _costs_collect(session_factory, args.job, args.trigger)
         client = MockShopClient(args.mockshop_url, delay_seconds=args.delay)
         try:
             return _records_collect(session_factory, mockshop_list_source(client), args.trigger)
@@ -176,6 +230,10 @@ def main(argv: list[str] | None = None) -> int:
             client.close()
     if args.command == "chamgagyeok":
         return _chamgagyeok(session_factory, args)
+    if args.command == "costs":
+        return _costs(session_factory, args)
+    if args.command == "trust":
+        return _trust(args, session_factory)
     if args.command == "brief":
         return _brief(
             session_factory,
@@ -185,6 +243,8 @@ def main(argv: list[str] | None = None) -> int:
             args.good,
             record=args.record,
             answers_path=args.answers,
+            subscriptions_dir=args.subscriptions,
+            subscription_out=args.subscription_out,
         )
     if args.action == "add":
         return _add(session_factory, args.pcodes)
@@ -301,6 +361,84 @@ def _records_accept(session_factory, run_id: int) -> int:
         print(f"run {run.id} {run.job}: 받아들임. {run.record_count}건부터 건수 기준을 새로 잡는다")
         if run.job == CHAMGAGYEOK:
             print(f"관측 테이블로 옮김: {observations.sync_run(session, run)}건")
+        if run.job in (WORLDBANK_JOB, ECOS_JOB):
+            print(f"원가 지표 테이블로 옮김: {cost_store.sync_run(session, run)}건")
+    return 0
+
+
+# 요청 주소를 INFO로 남기는 라이브러리. ECOS는 인증키를 주소 경로에, 참가격은 쿼리에 넣으므로
+# INFO 로그에 키가 그대로 찍힌다(2026-12-11 로컬 실행에서 확인). 경고 이상만 남긴다
+QUIET_LOGGERS = ("httpx", "httpcore")
+
+
+def configure_logging() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
+def _ecos_client(max_calls: int = ecos.MAX_CALLS) -> ecos.EcosClient | None:
+    key = get_settings().ecos_key
+    return ecos.EcosClient(key.get_secret_value(), max_calls=max_calls) if key else None
+
+
+def _costs_collect(session_factory, job: str, trigger: str) -> int:
+    client = None
+    if job == ECOS_JOB:
+        client = _ecos_client()
+        if client is None:
+            print("ECOS_KEY가 없음", file=sys.stderr)
+            return 1
+        source = ecos_source(client)
+    else:
+        source = worldbank_source()
+    try:
+        code = _records_collect(session_factory, source, trigger)
+        with session_factory() as session:
+            run = session.scalars(
+                select(RecordRun).where(RecordRun.job == job).order_by(RecordRun.id.desc())
+            ).first()
+            if run is not None:
+                print(f"원가 지표 테이블로 옮김: {cost_store.sync_run(session, run)}건")
+        return code
+    finally:
+        if client is not None:
+            print(f"ECOS 요청 {client.calls}건")
+            client.close()
+
+
+def _costs(session_factory, args) -> int:
+    if args.action == "status":
+        with session_factory() as session:
+            print(cost_store.summary(session))
+        return 0
+    if args.action == "sync":
+        with session_factory() as session:
+            print(f"옮김: {cost_store.sync_all(session)}건")
+            print(cost_store.summary(session))
+        return 0
+    since = args.since.replace(day=1)
+    rows = worldbank.fetch_monthly(since)
+    client = _ecos_client(ecos.BACKFILL_MAX_CALLS)
+    if client is None:
+        print("ECOS_KEY가 없어서 World Bank만 채워 넣음", file=sys.stderr)
+    else:
+        try:
+            # ECOS가 큰 범위를 거절하므로 BACKFILL_YEARS년씩 나눈다
+            step = ecos.BACKFILL_YEARS
+            start = since
+            while start <= date.today():
+                end = min(date(start.year + step - 1, 12, 1), date.today())
+                rows += ecos.fetch_tables(client, start, end)
+                start = date(start.year + step, 1, 1)
+        finally:
+            print(f"ECOS 요청 {client.calls}건")
+            client.close()
+    with session_factory() as session:
+        count = cost_store.write_rows(session, rows, None, "backfill")
+        session.commit()
+        print(f"넣음: {count}건")
+        print(cost_store.summary(session))
     return 0
 
 
@@ -374,7 +512,13 @@ def _brief(
     goods: list[str],
     record: bool = False,
     answers_path: Path | None = None,
+    subscriptions_dir: Path | None = None,
+    subscription_out: Path | None = None,
 ) -> int:
+    if (subscriptions_dir is None) != (subscription_out is None):
+        print("--subscriptions와 --subscription-out은 같이 준다", file=sys.stderr)
+        return 2
+    subs = subscriptions.load_dir(subscriptions_dir) if subscriptions_dir else []
     with session_factory() as session:
         # 카드는 마지막 두 조사일, 평소 가격은 최근 REGULAR_WINDOW번 조사(ADR-0019),
         # 체인 위치 변화는 POSITION_LOOKBACK번 전 조사와 비교한다 (AN-0009)
@@ -386,19 +530,109 @@ def _brief(
         brief = build_brief(rows, CHAMGAGYEOK_CHAINS)
         if record:
             scored = scoring.score_claims(session, CHAMGAGYEOK_CHAINS)
-            recorded = scoring.record_claims(session, brief)
+            session.flush()
+            live = track_record.live_records(session)
+            for change in track_record.record_changes(session, live):
+                print(f"감시: {change.insight} {change.old} → {change.new} ({change.reason})")
+            # 강등한 카드는 이번 브리프부터 관측으로만 보이지만 기록은 남긴다(ADR-0021).
+            # 적중률을 말하지 않았으니 말한 적중률은 비운다
+            silent = frozenset(r.kind for r in live if r.downgraded)
+            recorded = scoring.record_claims(session, brief, silent, CHAMGAGYEOK_CHAINS)
             session.commit()
             print(f"지난 카드 채점 {scored}건, 이번 카드 새로 남김 {recorded}건")
-        live = scoring.live_rates(session)
-    out.write_text(render_markdown(brief, label, keywords, goods, live=live), encoding="utf-8")
+        live = track_record.live_records(session)
+        context = data_status.load_context(session, brief)
+    downgrades = {r.kind: track_record.downgrade_text(r) for r in live if r.downgraded}
+    text = render_markdown(brief, label, keywords, goods, live=live, context=context)
+    out.write_text(text, encoding="utf-8")
     print(f"저장: {out} (상품 {len(brief.cards)}개, 조사일 {brief.date})")
     if csv_path:
         csv_path.write_text(render_csv(brief), encoding="utf-8")
         print(f"저장: {csv_path}")
+    items = brief_answers(brief, downgrades, context) if answers_path or subs else []
     if answers_path:
-        items = brief_answers(brief)
         answers_path.write_text(answers_json(items), encoding="utf-8")
         print(f"저장: {answers_path} (답 항목 {len(items)}개)")
+    if subs:
+        subscription_out.mkdir(parents=True, exist_ok=True)
+        status = data_status.brief_status(brief, context)
+        delayed = data_status.delayed_note(status) if status["timeliness"]["stale"] else None
+        source = explain.provenance(brief)["text"]
+        for sub in subs:
+            picked = subscriptions.select(items, sub)
+            missing = subscriptions.unanswered(brief, sub)
+            path = subscription_out / f"{sub.key}.md"
+            path.write_text(
+                subscriptions.render(sub, picked, brief.date, missing, delayed, source),
+                encoding="utf-8",
+            )
+            # 같은 자료 모형으로 그린 대시보드 한 장 (보내거나 올리는 용도)
+            model = subscriptions.view(sub, picked, brief.date, missing, delayed, source)
+            (subscription_out / f"{sub.key}.html").write_text(
+                dashboard.render_html(model), encoding="utf-8"
+            )
+            print(f"저장: {path} (+ .html) ({sub.name}, 답 항목 {len(picked)}개)")
+    return 0
+
+
+def _trust(args, session_factory) -> int:
+    from flowdeck.brief.catalog import CATALOG
+    from flowdeck.trust.card import render_card
+    from flowdeck.trust.check import check
+    from flowdeck.trust.ledger import (
+        LEDGER_JSON_PATH,
+        LEDGER_PATH,
+        find_root,
+        load_ledger,
+        render,
+        to_json,
+    )
+
+    root = find_root()
+    if args.action == "ledger":
+        notes = load_ledger(root)
+        text = render(notes)
+        if args.write:
+            (root / LEDGER_PATH).write_text(text)
+            (root / LEDGER_JSON_PATH).write_text(to_json(notes))
+            print(f"{LEDGER_PATH}, {LEDGER_JSON_PATH} 갱신")
+        else:
+            print(text)
+        return 0
+    if args.action == "check":
+        problems = check(root)
+        for problem in problems:
+            print(f"- {problem}")
+        print("문제 없음" if not problems else f"문제 {len(problems)}개")
+        return 1 if problems else 0
+    if args.action == "changes":
+        with session_factory() as session:
+            rows = track_record.changes(session)
+        for c in rows:
+            link = f" {c.link}" if c.link else ""
+            day = f"{c.changed_at:%Y-%m-%d}"
+            print(f"{day} {c.insight} {c.field}: {c.old} → {c.new} ({c.reason}){link}")
+        print(f"기록 {len(rows)}개")
+        return 0
+    if args.key not in CATALOG:
+        print(f"모르는 카드: {args.key}. 있는 것: {', '.join(CATALOG)}")
+        return 2
+    if args.action == "restore":
+        with session_factory() as session:
+            try:
+                change = track_record.restore(session, args.key, args.reason, args.link)
+            except ValueError as e:
+                print(e)
+                return 1
+            session.commit()
+            print(f"{change.insight}: {change.old} → {change.new} ({change.reason})")
+        return 0
+    live, history = None, None
+    if session_factory is not None:
+        with session_factory() as session:
+            live = next((r for r in track_record.live_records(session) if r.kind == args.key), None)
+            history = track_record.changes(session, args.key)
+    print(render_card(CATALOG[args.key], load_ledger(root), live, history))
     return 0
 
 

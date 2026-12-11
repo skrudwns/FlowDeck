@@ -4,6 +4,7 @@ import csv
 import io
 import math
 
+from flowdeck.brief import explain
 from flowdeck.brief.cards import (
     MIN_CHAINS,
     POSITION_LOOKBACK,
@@ -13,7 +14,21 @@ from flowdeck.brief.cards import (
     ProductCard,
 )
 from flowdeck.brief.catalog import CATALOG
-from flowdeck.brief.scoring import WARN_GAP, LiveRate
+from flowdeck.brief.data_status import (
+    DataContext,
+    brief_status,
+    clarity,
+    comparability,
+    delayed_note,
+)
+from flowdeck.brief.track_record import (
+    DOWNGRADED,
+    MIN_DATES,
+    WATCH,
+    LiveRecord,
+    downgrade_text,
+    paired_text,
+)
 from flowdeck.chamgagyeok.derive import REGULAR_WINDOW
 
 TOP = 20
@@ -170,8 +185,16 @@ def _rise_section(brief: Brief) -> list[str]:
 KIND_NAMES = {"confirmed": "확인됨", "current": "이번 조사"}
 
 
-def _live_section(live: list[LiveRate] | None) -> list[str]:
-    """실제로 내보낸 카드를 다음 조사일로 채점한 결과 (ADR-0020)."""
+def _actual(r: LiveRecord) -> str:
+    if r.interval is not None:
+        lo, hi = r.interval
+        return f"{r.rate:.1%} (95% 구간 {lo:.0%}~{hi:.0%})"
+    days = ", ".join(f"{d.rate:.0%}" for d in r.dates)
+    return f"조사일별 {days} (조사일 {MIN_DATES}개 전이라 아직 판단 이름)"
+
+
+def _live_section(live: list[LiveRecord] | None) -> list[str]:
+    """실제로 내보낸 카드를 다음 조사일로 채점한 결과와 감시 (ADR-0020, ADR-0025 5절)."""
     if live is None:
         return []
     lines = ["## 지난 브리프는 맞았나", ""]
@@ -181,24 +204,94 @@ def _live_section(live: list[LiveRate] | None) -> list[str]:
     lines += [
         "지난 브리프의 카드를 다음 조사일 가격으로 채점했다.",
         "",
-        "| 카드 | 채점한 브리프 | 맞음 | 과거 자료 백테스트 (95% 구간) |",
-        "|---|---|---|---|",
+        "| 카드 | 채점한 브리프 | 맞음 | 실제 적중률 | 말한 적중률 | 감시 |",
+        "|---|---|---|---|---|---|",
     ]
     for r in live:
-        rate = "-" if r.rate is None else f"{r.hits:,}/{r.judged:,} ({r.rate:.1%})"
         info = CATALOG[r.kind]
+        if not r.judged:
+            lines.append(f"| {KIND_NAMES[r.kind]} | 0회 | - | - | {info.rate:.1%} | 채점 전 |")
+            continue
+        lo, hi = r.sequence
         lines.append(
-            f"| {KIND_NAMES[r.kind]} | {r.briefs}회 | {rate} "
-            f"| {info.rate:.1%} ({info.low:.0%}~{info.high:.0%}) |"
+            f"| {KIND_NAMES[r.kind]} | {r.briefs}회 | {r.hits:,}/{r.judged:,} | {_actual(r)} "
+            f"| {info.rate:.1%} | {r.status} (신뢰 수열 {lo:.0%}~{hi:.0%}) |"
+        )
+    lines += [
+        "",
+        "- 감시: 조사일마다 적중률을 하나로 보고 95% 신뢰 수열을 낸다. 몇 번을 들여다봐도 잘못 울릴"
+        " 확률이 5%를 넘지 않는다. 상한이 되짚어 본 적중률보다 낮으면 주의, 기준선보다 낮으면"
+        " 카드를 자동으로 강등해 적중률을 쓰지 않는다. 같은 카드에 단순 규칙을 썼을 때와의 차이도"
+        " 감시한다. 되돌리는 것은 사람이 한다.",
+    ]
+    for r in live:
+        paired = paired_text(r)
+        if paired:
+            lines.append(f"- {KIND_NAMES[r.kind]}: {paired}.")
+    briers = [r for r in live if r.brier is not None]
+    if briers:
+        parts = [
+            f"{KIND_NAMES[r.kind]} {r.brier:.3f} (기준선 비율로 말했다면 {r.brier_baseline:.3f}, "
+            f"기술 점수 {r.skill:+.2f})"
+            for r in briers
+        ]
+        lines.append(
+            "- Brier 점수(낮을수록 좋음): " + ", ".join(parts) + ". 카드마다 말한 비율이 하나라"
+            " 말한 비율이 실제와 얼마나 가까운지만 잰다."
         )
     for r in live:
-        if r.warning:
-            lines.append("")
-            lines.append(
-                f"**주의**: {KIND_NAMES[r.kind]} 카드의 실제 적중률이 백테스트보다 "
-                f"{WARN_GAP:.0%}p 넘게 낮다. 카드를 그대로 믿기 전에 기준을 다시 봐야 한다."
-            )
+        if r.status == DOWNGRADED:
+            lines += ["", f"**강등**: {KIND_NAMES[r.kind]} 카드. {r.reason}. 적중률을 쓰지 않는다."]
+        elif r.status == WATCH:
+            lines += ["", f"**주의**: {KIND_NAMES[r.kind]} 카드. {r.reason}."]
     lines.append("")
+    return lines
+
+
+def _evidence(key: str, live: list[LiveRecord] | None, status: dict | None = None) -> str:
+    record = next((r for r in live or [] if r.kind == key), None)
+    if record is not None and record.downgraded:
+        return downgrade_text(record)
+    text = CATALOG[key].evidence()
+    if status and status["timeliness"]["stale"]:
+        text = f"자료 지연(마지막 조사일 {status['timeliness']['age_days']}일 전). " + text
+    return text
+
+
+def _status_section(status: dict | None) -> list[str]:
+    """자료 상태 (ADR-0025 6절)."""
+    if status is None:
+        return []
+    lines = []
+    if status["timeliness"]["stale"]:
+        lines += [f"**{delayed_note(status)}.**", ""]
+    lines += [
+        "## 자료 상태",
+        "",
+        f"- 시의성: {status['timeliness']['text']}.",
+        f"- 정확성: {status['accuracy']['text']}.",
+        f"- 완전성: {status['completeness']['text']}.",
+        f"- 비교 가능성: {status['comparability']['text']}.",
+        f"- {status['clarity']['text']}.",
+        "",
+    ]
+    return lines
+
+
+def _why_section(
+    brief: Brief, picked: list[ProductCard], keywords: list[str], goods: list[str]
+) -> list[str]:
+    """관심 상품마다 왜 이 답인가, 답하지 못한 것은 이유 (ADR-0025 8절)."""
+    lines = []
+    if picked:
+        lines += ["", "### 왜 이 답인가", ""]
+        lines += [f"- **{c.name}**: {explain.cheapest(c, brief)['text']}" for c in picked]
+        lines += ["", f"출처: {explain.provenance(brief)['text']}"]
+    missing = explain.unanswered(brief, keywords, goods)
+    if missing:
+        lines += ["", "### 답하지 못한 것", ""]
+        for m in missing:
+            lines.append(f"- **{m['name']}**: " + "; ".join(m["reasons"]))
     return lines
 
 
@@ -207,9 +300,17 @@ def render_markdown(
     run_label: str,
     keywords: list[str] | None = None,
     goods: list[str] | None = None,
-    live: list[LiveRate] | None = None,
+    live: list[LiveRecord] | None = None,
+    context: DataContext | None = None,
 ) -> str:
     keywords, goods = keywords or [], goods or []
+    status = None
+    if context is not None:
+        status = {
+            **brief_status(brief, context),
+            "comparability": comparability("confirmed", context),
+            "clarity": clarity("confirmed"),
+        }
     cards = brief.cards
     confirmed = [c for c in cards if c.confirmed]
     lines = [
@@ -221,13 +322,14 @@ def render_markdown(
         "",
         "읽는 법",
         "",
-        f"- **확인됨**: 두 조사 연속 가장 싼 체인. {CATALOG['confirmed'].evidence()}.",
-        f"- **이번 조사**: 이번 조사에서만 가장 싼 체인. {CATALOG['current'].evidence()}.",
+        f"- **확인됨**: 두 조사 연속 가장 싼 체인. {_evidence('confirmed', live, status)}.",
+        f"- **이번 조사**: 이번 조사에서만 가장 싼 체인. {_evidence('current', live, status)}.",
         "- **단위가격**: 참가격이 상품마다 정한 기준량(100g, 100ml, 1개 등)당 가격.",
         f"- **평소 가격**: 그 체인의 최근 {REGULAR_WINDOW}번 조사에서 세일 표기가 아닌 가격 중 "
         "가장 자주 나온 값. 세일인지 판정하지 않는다.",
         "- 가격 범위와 차이는 조사일의 관측값이다. 앞으로 어떻게 될지 말하지 않는다.",
         "",
+        *_status_section(status),
         *_live_section(live),
         "## 체인별 가장 싼 상품 수",
         "",
@@ -245,6 +347,7 @@ def render_markdown(
         picked = [c for c in cards if _matches(c, keywords, goods)]
         lines += ["", f"## 관심 상품 ({len(picked)}개)", ""]
         lines += _product_table(picked) if picked else ["맞는 상품이 없다."]
+        lines += _why_section(brief, picked, keywords, goods)
         ranking = _unit_ranking(brief, picked)
         if ranking:
             lines += ["", "## 관심 상품과 같은 분류의 단위가격 순위"] + ranking

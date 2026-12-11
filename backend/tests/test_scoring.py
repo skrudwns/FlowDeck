@@ -2,10 +2,12 @@ from datetime import date
 
 from sqlalchemy import select
 
-from flowdeck.brief import scoring
+from flowdeck.brief import scoring, track_record
 from flowdeck.brief.cards import build_brief
+from flowdeck.brief.catalog import CATALOG_VERSION
 from flowdeck.brief.render import render_markdown
-from flowdeck.brief.scoring import LiveRate, judge
+from flowdeck.brief.scoring import judge
+from flowdeck.brief.track_record import LiveRecord
 from flowdeck.chamgagyeok import observations
 from flowdeck.chamgagyeok.records import CHAINS
 from flowdeck.models import BriefClaim
@@ -69,29 +71,68 @@ def test_record_score_and_live_rates(session_factory):
         }
         assert scoring.score_claims(session, CHAINS) == 0  # 한 번만 채점
 
-        rates = {r.kind: r for r in scoring.live_rates(session)}
+        rates = {r.kind: r for r in track_record.live_records(session)}
         assert (rates["confirmed"].briefs, rates["confirmed"].judged, rates["confirmed"].hits) == (
             1,
             1,
             1,
         )
         assert (rates["current"].judged, rates["current"].hits) == (2, 1)
+        # 내보낼 때 말한 적중률과 카드 목록 판을 남겼다
+        stated = {
+            (c.kind, c.stated_rate, c.catalog_version) for c in session.scalars(select(BriefClaim))
+        }
+        assert stated == {
+            ("confirmed", 0.847, CATALOG_VERSION),
+            ("current", 0.754, CATALOG_VERSION),
+        }
+        assert abs(rates["confirmed"].brier - (1 - 0.847) ** 2) < 1e-9
+        assert abs(rates["confirmed"].brier_baseline - (1 - 0.746) ** 2) < 1e-9
 
         text = render_markdown(brief, "x", live=list(rates.values()))
         assert "## 지난 브리프는 맞았나" in text
-        assert "| 확인됨 | 1회 | 1/1 (100.0%) | 84.7% (83%~86%) |" in text
-        assert "| 이번 조사 | 1회 | 1/2 (50.0%) | 75.4% (74%~77%) |" in text
-        assert "**주의**" not in text  # 판정이 적어 경고하지 않는다
+        assert (
+            "| 확인됨 | 1회 | 1/1 | 조사일별 100% (조사일 10개 전이라 아직 판단 이름) | 84.7% "
+            "| 정상 (신뢰 수열 0%~100%) |"
+        ) in text
+        assert (
+            "| 이번 조사 | 1회 | 1/2 | 조사일별 50% (조사일 10개 전이라 아직 판단 이름) | 75.4% |"
+            in text
+        )
+        assert "Brier 점수(낮을수록 좋음): 확인됨 0.023" in text
+        assert "**주의**" not in text and "**강등**" not in text  # 조사일 하나로는 울리지 않는다
 
 
-def test_live_section_before_any_score_and_warning():
-    empty = [LiveRate("confirmed", 0, 0, 0), LiveRate("current", 0, 0, 0)]
+def test_live_section_before_any_score():
+    empty = [LiveRecord("confirmed"), LiveRecord("current")]
     brief = build_brief(
         obs("2026-11-06", "1", {A: 1, B: 2, C: 3}) + obs("2026-11-20", "1", {A: 1, B: 2, C: 3}),
         CHAINS,
     )
     assert "아직 채점한 브리프가 없다" in render_markdown(brief, "x", live=empty)
     assert "지난 브리프는 맞았나" not in render_markdown(brief, "x")
-    low = [LiveRate("confirmed", 5, 200, 140), LiveRate("current", 5, 300, 220)]
-    assert low[0].warning and not low[1].warning
-    assert "**주의**: 확인됨 카드" in render_markdown(brief, "x", live=low)
+
+
+def test_baseline_chains_are_scored_with_the_card(session_factory):
+    rows = (
+        obs("2026-10-23", "1", {A: 1000, B: 900, C: 1100})
+        + obs("2026-11-06", "1", {A: 1000, B: 900, C: 1100})
+        + obs("2026-11-20", "1", {A: 800, B: 900, C: 1100})  # 이번 조사 A, 지금까지 가장 자주 B
+    )
+    with session_factory() as session:
+        observations.write_rows(session, rows, None, "backfill")
+        assert scoring.habit_chains(session, date(2026, 11, 20), {"1"}, CHAINS) == {"1": [B]}
+        brief = build_brief(observations.recent_rows(session), CHAINS)
+        scoring.record_claims(session, brief, chains=CHAINS)
+        session.commit()
+        claim = session.scalars(select(BriefClaim)).one()
+        assert (claim.chains, claim.baseline_chains) == (A, B)
+
+        observations.write_rows(
+            session, obs("2026-12-04", "1", {A: 800, B: 900, C: 1100}), None, "run"
+        )
+        scoring.score_claims(session, CHAINS)
+        session.commit()
+        assert (claim.hit, claim.baseline_hit) == (True, False)
+        record = {r.kind: r for r in track_record.live_records(session)}["current"]
+        assert (record.paired, record.baseline_live, record.paired_diff) == (1, 0.0, 1.0)

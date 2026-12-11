@@ -28,6 +28,10 @@ uv run flowdeck brief --out brief.md --csv brief.csv --keyword 라면 우유  # 
 uv run flowdeck chamgagyeok backfill --since 2024-11-01  # 관측 테이블에 없는 과거 조사일 채워 넣기
 uv run flowdeck chamgagyeok sync                    # 통과한 실행을 관측 테이블로 다시 옮기기
 uv run flowdeck chamgagyeok status                  # 관측 테이블 요약
+uv run flowdeck records collect --job cost-worldbank  # World Bank 원자재 월별 가격, 최근 24개월
+uv run flowdeck records collect --job cost-ecos       # ECOS 환율·물가지수, 최근 3개월 (ECOS_KEY 필요)
+uv run flowdeck costs backfill --since 2010-01-01     # 원가 지표 이력 한 번 채워 넣기
+uv run flowdeck costs status                          # 원가 지표 시계열 요약
 ```
 
 - 연습 쇼핑몰은 `mock-shop/`에서 `uv run mock-shop serve --port 8020`으로 띄운다. 다른 주소면 `--mockshop-url`. 상품은 쇼핑몰 목록 페이지에서 찾으므로 대상 목록 파일이 없다 (`docs/adr/0010-mock-shop.md`).
@@ -38,6 +42,7 @@ uv run flowdeck chamgagyeok status                  # 관측 테이블 요약
 - 수집이 끝나면 결과를 판정해서 Healthchecks.io에 신호를 보낸다. 문제가 있으면 `/fail`, 신호가 끊기면 Healthchecks.io가 알린다. 신호 주소는 `HEALTHCHECK_URL`이고, 없으면 보내지 않는다 (`docs/adr/0007-collection-monitoring.md`). 워크플로는 다나와에 `HEALTHCHECK_URL`, 연습 쇼핑몰에 `MOCKSHOP_HEALTHCHECK_URL` Secret을 넘긴다.
 - 레코드 작업(`flowdeck.records`)은 가격과 무관한 수집기를 돌린다. 수집기는 레코드와 필드 선언만 돌려주고, 건수와 필수 필드 빈 값 비율을 점검해 걸린 실행은 격리한다. 신호는 `RECORDS_HEALTHCHECK_URL`로 문제 구간 단위로 보낸다: 시작에 `/fail`, 진행 중에 `/log`, 3번 연속 통과하거나 받아들이면 성공. 아직 정기 실행에는 넣지 않았다 (`docs/adr/0015-record-jobs-and-data-checks.md`, `docs/adr/0016-record-rebaseline-and-incident-alerts.md`).
 - 생필품 가격 브리프(`flowdeck.brief`)는 관측 테이블(`price_observations`)의 최근 조사일 두 개를 읽어 마크다운과 CSV를 만든다. 관측 테이블에는 `chamgagyeok-prices`의 통과한 실행과 처음 채워 넣은 이력이 중복 없이 들어 있다 (`docs/adr/0018-price-observations.md`). 상품 표에는 단위가격과 그 체인 평소 가격 대비 비교가 붙는다 (`docs/adr/0019-unit-and-regular-price.md`). `--record`를 주면 카드를 남기고, 다음 조사일이 들어온 지난 카드를 채점해 실제 적중률을 브리프에 보인다. 정기 실행에서만 켠다 (`docs/adr/0020-brief-live-scoring.md`). 카드마다 적중률, 95% 구간, 단순 규칙 기준선, 등급은 `flowdeck.brief.catalog` 한곳에 있다 (AN-0010). `--answers answers.json`은 브리프를 질문 틀·종류·근거가 붙은 답 항목으로 남긴다 (ADR-0021). 카드는 AN-0008 백테스트를 통과한 최저가 체인 카드와 체인별 가격 범위뿐이다. 참가격 작업은 `DATA_GO_KR_KEY`가 필요하다 (`docs/adr/0017-price-brief.md`).
+- 원가 지표(`flowdeck.costs`)는 World Bank 원자재 월별 가격(CC BY 4.0)과 ECOS 환율·소비자물가·수입물가(원화기준)·생산자물가(약관 제5조① 상업적 이용 가능)를 `cost_series`에 월별로 모은다. 수집 워크플로가 월요일 09시 호출에만 돈다. 출처 표시: "The World Bank: Commodity Price Data (The Pink Sheet)", "한국은행 경제통계시스템(ECOS)" (`docs/adr/0024-cost-series.md`).
 - 지키는 원칙: 소수 상품, 요청 사이 3초, robots.txt 확인, 403/429를 받으면 멈춤, 가격·판매처·시각만 저장. 자세한 이유는 `docs/adr/0004-real-data-source-alternatives.md`.
 
 ## 포털 API

@@ -244,10 +244,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Insights
+         * @description 카드 목록의 인사이트. 채점하는 카드는 실제 성적 감시 상태가 붙는다.
+         */
+        get: operations["list_insights_insights_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/insights/{key}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Evidence
+         * @description 근거 카드: 무엇에 답하나, 얼마나 맞았나, 무엇보다 나은가, 규칙을 언제 정했나, 실제로는 등.
+         */
+        get: operations["get_evidence_insights__key__evidence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trust": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Trust
+         * @description 사전 등록 대장, 시험한 모든 신호와 다중 검정, 실제 성적, 바뀐 기록.
+         */
+        get: operations["get_trust_trust_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AnalysisOut
+         * @description 사전 등록 대장의 분석 하나.
+         */
+        AnalysisOut: {
+            /** Analysis */
+            analysis: string;
+            /** Title */
+            title: string;
+            /** Path */
+            path: string;
+            /** Status */
+            status: string;
+            /** Rules Commit */
+            rules_commit: string | null;
+            /** Rules Day */
+            rules_day: string | null;
+            /** Results Commit */
+            results_commit: string | null;
+            /** Results Day */
+            results_day: string | null;
+            /** Acknowledged */
+            acknowledged: string[];
+            /** Unacknowledged */
+            unacknowledged: string[];
+            /** Marks */
+            marks: string[];
+        };
         /** AuditLogOut */
         AuditLogOut: {
             /** Id */
@@ -266,6 +354,26 @@ export interface components {
             /** Detail */
             detail: string | null;
         };
+        /** ChangeOut */
+        ChangeOut: {
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /** Insight */
+            insight: string;
+            /** Field */
+            field: string;
+            /** Old */
+            old: string | null;
+            /** New */
+            new: string;
+            /** Reason */
+            reason: string;
+            /** Link */
+            link: string | null;
+        };
         /**
          * ErrorOut
          * @description 제어 요청을 받을 수 없을 때. detail에 이유를 담는다.
@@ -274,10 +382,61 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /**
+         * EvidenceOut
+         * @description 근거 카드 한 장. 칸 순서는 마크다운 카드와 같다.
+         */
+        EvidenceOut: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /** Rows */
+            rows: components["schemas"]["EvidenceRow"][];
+            /** Limits */
+            limits: string[];
+            /** Source */
+            source: string;
+        };
+        /** EvidenceRow */
+        EvidenceRow: {
+            /** Field */
+            field: string;
+            /** Value */
+            value: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * InsightOut
+         * @description 카드 목록의 인사이트 하나와 지금 보이는 등급.
+         */
+        InsightOut: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /** Question */
+            question: string;
+            /** Rate */
+            rate: number | null;
+            /** Low */
+            low: number | null;
+            /** High */
+            high: number | null;
+            /** Baseline */
+            baseline: number | null;
+            /** Signal */
+            signal: string | null;
+            /** Monitor */
+            monitor?: string | null;
         };
         /** JobOut */
         JobOut: {
@@ -332,6 +491,54 @@ export interface components {
             lowest_price: number | null;
             /** Offer Count */
             offer_count: number | null;
+        };
+        /**
+         * LiveOut
+         * @description 내보낸 카드의 실제 성적 (ADR-0025 5절).
+         */
+        LiveOut: {
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Briefs */
+            briefs: number;
+            /** Judged */
+            judged: number;
+            /** Hits */
+            hits: number;
+            /** Rate */
+            rate: number | null;
+            /** Interval */
+            interval: number[] | null;
+            /** Sequence */
+            sequence: number[] | null;
+            /** Status */
+            status: string;
+            /** Reason */
+            reason: string;
+            /** Stated Rate */
+            stated_rate: number | null;
+            /** Backtest */
+            backtest: number;
+            /** Baseline */
+            baseline: number;
+            /** Brier */
+            brier: number | null;
+            /** Brier Baseline */
+            brier_baseline: number | null;
+            /** Skill */
+            skill: number | null;
+            /** Paired */
+            paired: number;
+            /** Baseline Live */
+            baseline_live: number | null;
+            /** Paired Diff */
+            paired_diff: number | null;
+            /** Paired Interval */
+            paired_interval: number[] | null;
+            /** Paired Sequence */
+            paired_sequence: number[] | null;
         };
         /**
          * PriceChangeOut
@@ -552,6 +759,38 @@ export interface components {
             /** Cheaper Than Usual */
             cheaper_than_usual: boolean;
         };
+        /**
+         * SignalOut
+         * @description 대장의 신호 하나. 떨어진 것도 지우지 않는다.
+         */
+        SignalOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Grade */
+            grade: string;
+            /** Rate */
+            rate: string;
+            /** Interval */
+            interval: string;
+            /** Threshold */
+            threshold: string;
+            /** Baseline */
+            baseline: string;
+            /** Diff */
+            diff: string;
+            /** P */
+            p: string;
+            /** Multiple Testing */
+            multiple_testing: string | null;
+            /** Judged */
+            judged: string;
+            /** Units */
+            units: string;
+            /** Analysis Status */
+            analysis_status: string;
+        };
         /** SignalRules */
         SignalRules: {
             /** Change Min Pct */
@@ -562,6 +801,32 @@ export interface components {
             cheaper_min_pct: number;
             /** Usual Days */
             usual_days: number;
+        };
+        /**
+         * TrustOut
+         * @description 신뢰도 한눈에: 인사이트, 실제 성적, 사전 등록 대장, 시험한 신호, 다중 검정, 바뀐 기록.
+         */
+        TrustOut: {
+            /** Insights */
+            insights: components["schemas"]["InsightOut"][];
+            /** Live */
+            live: components["schemas"]["LiveOut"][];
+            /** Analyses */
+            analyses: components["schemas"]["AnalysisOut"][];
+            /** Signals */
+            signals: components["schemas"]["SignalOut"][];
+            /** Totals */
+            totals: {
+                [key: string]: number;
+            };
+            /** Fdr Q */
+            fdr_q: number;
+            /** Fdr Family */
+            fdr_family: number;
+            /** Fdr Passed */
+            fdr_passed: number;
+            /** Changes */
+            changes: components["schemas"]["ChangeOut"][];
         };
         /** ValidationError */
         ValidationError: {
@@ -1125,6 +1390,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_insights_insights_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightOut"][];
+                };
+            };
+        };
+    };
+    get_evidence_insights__key__evidence_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_trust_trust_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrustOut"];
                 };
             };
         };

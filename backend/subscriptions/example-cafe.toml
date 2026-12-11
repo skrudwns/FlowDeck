@@ -1,0 +1,5 @@
+# 예시 구독 설정 (ADR-0021 2단계). 실제 사용자의 설정은 이 저장소에 두지 않는다
+name = "예시: 카페 재료"
+purposes = ["sourcing", "watch"]
+categories = ["우유", "설탕", "생수", "캡슐커피"]
+keywords = ["휘핑"]
