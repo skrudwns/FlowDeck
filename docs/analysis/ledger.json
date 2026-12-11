@@ -625,6 +625,22 @@
    ]
   },
   {
+   "analysis": "AN-0013",
+   "title": "원자재 원화 가격이 크게 오르면, 그 원자재로 만드는 품목의 물가가 몇 달 뒤 더 오르나",
+   "path": "docs/analysis/0013-cost-pressure-to-cpi.md",
+   "status": "결과 전",
+   "has_table": false,
+   "marks": [],
+   "rules": {
+    "sha": "befb5a30cf5e3e857eafc368584bda73e8c47994",
+    "day": "2026-12-11"
+   },
+   "results": null,
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": []
+  },
+  {
    "analysis": "AN-0014",
    "title": "우리 분석 시스템은 목적, 데이터, 정확성 설계에서 타당한가",
    "path": "docs/analysis/0014-validity-review.md",
