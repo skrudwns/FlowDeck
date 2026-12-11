@@ -100,6 +100,7 @@ td.where { font-weight: 600; color: var(--accent); }
 .close-note { color: var(--notice); font-weight: 600; }
 .sub-note { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
 td.up { color: var(--warn); font-weight: 600; }
+.signal-on { color: var(--warn); font-weight: 600; }
 
 .meter { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .dots { display: inline-grid; grid-template-columns: repeat(10, 6px); gap: 2px; }
@@ -380,6 +381,47 @@ def _rises(v: dict[str, Any]) -> str:
     )
 
 
+def _costs(v: dict[str, Any]) -> str:
+    """원가 압력 (AN-0013 S5). 구독 상품 분류와 이어지는 수입물가 품목만."""
+    if not v["costs"]:
+        return ""
+    rows = []
+    for c in v["costs"]:
+        change = f"{c['change']:+.1%}" if c["change"] is not None else "-"
+        material = (
+            ""
+            if c["material"] == c["name"]
+            else f'<span class="sub-note">{_e(c["material"])}</span>'
+        )
+        if c["active"]:
+            signal = (
+                f'<span class="signal-on">켜짐</span>'
+                f'<span class="sub-note">{_e(c["start"])}에 6개월 {c["start_change"]:+.1%},'
+                f" {_e(c['until'])}까지</span>"
+            )
+            chance = meter(c["chance"])
+        else:
+            signal = '<span class="none">꺼짐</span>'
+            chance = '<span class="none">-</span>'
+        rows.append(
+            f'<tr><td class="good">{_e(c["name"])}{material}</td>'
+            f'<td class="n">{change}<span class="sub-note">{_e(c["last"])}</span></td>'
+            f"<td>{signal}</td>"
+            f'<td class="opt">{_e("·".join(c["items"]))}</td>'
+            f"<td class=chance>{chance}</td></tr>"
+        )
+    return (
+        "<section><h2>원가 압력</h2>"
+        '<p class="desc">원료의 수입물가(원화기준)가 6개월 새 15% 넘게 오르면 신호가 켜진다.'
+        " 가능성은 그 뒤 12개월 안에 짝지은 품목의 물가가 전체 물가보다 3% 넘게 더 오른"
+        " 비율이다. 품목군 평균이라 상품 하나의 가격을 말하지 않는다.</p>"
+        '<div class="table-wrap"><table class="data"><thead><tr>'
+        '<th>원료 (수입물가)</th><th class="n">6개월 변화</th><th>신호</th>'
+        '<th class="opt">짝지은 품목</th><th>12개월 안에 더 오를 가능성</th>'
+        f"</tr></thead><tbody>{''.join(rows)}</tbody></table></div></section>"
+    )
+
+
 def _substitutes(v: dict[str, Any]) -> str:
     if not v["substitute"]:
         return ""
@@ -473,14 +515,16 @@ def _footer(v: dict[str, Any]) -> str:
         )
     if v["provenance"]:
         parts.append(f'<p style="margin-top:16px">출처: {_e(v["provenance"])}</p>')
+    if v["cost_source"]:
+        parts.append(f"<p>원가 출처: {_e(v['cost_source'])}</p>")
     return f"<footer>{''.join(parts)}</footer>"
 
 
 def render_html(v: dict[str, Any]) -> str:
     """자료 모형(subscriptions.view) 하나를 HTML 문서 한 장으로."""
-    if v["rows"] or v["rises"] or v["substitutes"] or v["positions"]:
+    if v["rows"] or v["rises"] or v["substitutes"] or v["positions"] or v["costs"]:
         body = (
-            _lead(v) + _figures(v) + _cheapest(v) + _rises(v) + _substitutes(v)
+            _lead(v) + _figures(v) + _cheapest(v) + _rises(v) + _costs(v) + _substitutes(v)
             + _positions(v) + _changes(v)
         )  # fmt: skip
     else:

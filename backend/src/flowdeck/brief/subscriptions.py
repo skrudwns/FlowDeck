@@ -24,11 +24,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from flowdeck.brief import explain
+from flowdeck.brief import cost_pressure, explain
 from flowdeck.brief.answers import AnswerItem
 from flowdeck.brief.cards import Brief
 from flowdeck.brief.catalog import (
     CATALOG,
+    DATA_SOURCES,
     PURPOSE_SCOPES,
     PURPOSES,
     VARIED_CHAINS,
@@ -277,6 +278,36 @@ def basket(items: list[AnswerItem]) -> dict[str, Any] | None:
     return {"of": len(prices), "rows": rows, "pick": eligible[0] if eligible else None}
 
 
+def costs_for(brief: Brief, sub: Subscription, costs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """이 구독 설정과 이어지는 원가 압력 품목. 범위에 드는 이번 조사 상품의 분류로 맞춘다.
+
+    오른 가격이 없어도 원가 압력은 따로 보이므로, 답 항목이 아니라 상품 목록(brief.cards)을 본다.
+    """
+    if "watch" not in sub.purposes:
+        return []
+    categories = {
+        c.category or ""
+        for c in brief.cards
+        if sub.wants({"good_id": c.good_id, "name": c.name, "category": c.category})
+    }
+    return cost_pressure.relevant(costs, categories, sub.everything)
+
+
+def _costs(costs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """원가 압력 품목(AN-0013 S5)에 가능성을 붙인다. 켜진 신호에만."""
+    insight = CATALOG["cost_pressure"]
+    out = []
+    for c in costs:
+        chance = {"text": None, "lo": None, "hi": None, "weak": False}
+        if c["active"]:
+            chance.update(
+                text=per_ten(insight.low, insight.high),
+                lo=tenths(insight.low), hi=tenths(insight.high),
+            )  # fmt: skip
+        out.append({**c, "chance": chance})
+    return out
+
+
 def view(
     sub: Subscription,
     items: list[AnswerItem],
@@ -284,8 +315,12 @@ def view(
     unanswered: list[dict[str, Any]] | None = None,
     delayed: str | None = None,
     provenance: str | None = None,
+    costs: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """맞춤 브리프 하나의 자료 모형. items는 select를 거친 답 항목."""
+    """맞춤 브리프 하나의 자료 모형. items는 select를 거친 답 항목.
+
+    costs: costs_for로 고른 원가 압력 품목. 가격 변동 감시를 보는 설정에서만 쓴다.
+    """
     sourcing = [i for i in items if i.purpose == "sourcing"]
     rows = _cheapest_rows(sourcing)
     goods = {g["good_id"] for i in items for g in _goods_of(i) if "good_id" in g}
@@ -353,6 +388,14 @@ def view(
     b = basket(sourcing) if "sourcing" in sub.purposes else None
     if b:
         observations.append(CATALOG["basket"].name)
+    pressures = _costs(costs or []) if "watch" in sub.purposes else []
+    if any(c["active"] for c in pressures):
+        insight = CATALOG["cost_pressure"]
+        predictions.append(
+            {"name": insight.name, "label": insight.label, "text": insight.evidence()}
+        )
+    if pressures:
+        observations.append(CATALOG["cost_change"].name)
     lowest = next((i for i in sourcing if i.insight == "lowest_chain"), None)
     named = {c for i in sourcing if i.insight in (*CHEAPEST, *CHAIN_ITEMS) for c in i.chains}
     return {
@@ -371,6 +414,8 @@ def view(
         "lowest_chain": lowest.explanation.get("text") if lowest else None,
         "watch": "watch" in sub.purposes,
         "rises": rises,
+        "costs": pressures,
+        "cost_source": DATA_SOURCES["ecos"] if pressures else None,
         "substitute": "substitute" in sub.purposes,
         "substitutes": substitutes,
         "unanswered": missing,
@@ -423,11 +468,47 @@ def headline(v: dict[str, Any]) -> list[str]:
             )
         else:
             lines.append("직전 조사보다 5% 넘게 오른 가격은 없다.")
+        line = cost_headline(v["costs"])
+        if line:
+            lines.append(line)
     if v["substitute"] and v["substitutes"]:
         lines.append(
             f"같은 분류에서 단위가격이 가장 싼 상품을 {len(v['substitutes'])}개 분류에서 골랐다."
         )
     return lines
+
+
+def _items_text(c: dict[str, Any]) -> str:
+    return "·".join(c["items"])
+
+
+def cost_label(c: dict[str, Any]) -> str:
+    """수입물가 품목 이름과 원료. 같으면 한 번만 ("원당")."""
+    return c["name"] if c["material"] == c["name"] else f"{c['name']}({c['material']})"
+
+
+def cost_headline(costs: list[dict[str, Any]]) -> str | None:
+    """원가 압력 한 줄. 켜진 신호가 있으면 그것을, 없으면 6개월 변화가 기준 아래라는 것을."""
+    if not costs:
+        return None
+    on = [c for c in costs if c["active"]]
+    if on:
+        c = on[0]
+        text = (
+            f"원가 압력: {cost_label(c)} 수입물가가 {c['start']}까지 6개월 새"
+            f" {c['start_change']:+.0%} 올랐다. 이런 뒤 12개월 안에 {_items_text(c)} 물가가 전체"
+            f" 물가보다 더 오른 경우가 {c['chance']['text']}({c['until']}까지 본다)."
+        )
+        if c["change"] is not None and c["last"] != c["start"]:
+            text += f" 마지막 자료 달({c['last']})의 6개월 변화는 {c['change']:+.0%}다."
+        if len(on) > 1:
+            text += " 그 밖에 " + ", ".join(o["name"] for o in on[1:]) + "도 신호가 켜졌다."
+        return text
+    changes = ", ".join(f"{c['name']} {c['change']:+.0%}" for c in costs if c["change"] is not None)
+    return (
+        f"구독 상품의 원료 수입물가 6개월 변화({costs[0]['last']} 기준: {changes})는"
+        " 원가 압력 기준 15%보다 작다."
+    )
 
 
 # ---------- 마크다운 ----------
@@ -455,9 +536,10 @@ def render(
     unanswered: list[dict[str, Any]] | None = None,
     delayed: str | None = None,
     provenance: str | None = None,
+    costs: list[dict[str, Any]] | None = None,
 ) -> str:
     """구독 설정 하나의 맞춤 브리프 (마크다운). items는 select를 거친 답 항목."""
-    v = view(sub, items, date, unanswered, delayed, provenance)
+    v = view(sub, items, date, unanswered, delayed, provenance, costs)
     lines = [f"# {v['title']}: {date} 조사 가격 브리프", ""]
     if delayed:
         lines += [f"**{delayed}.**", ""]
@@ -467,7 +549,7 @@ def render(
         "- '가능성'은 지난 자료로 되짚어 본 적중률이다. 나머지 숫자는 조사일의 값이다.",
         "",
     ]
-    if not items:
+    if not items and not v["costs"]:
         lines += ["고른 상품과 보는 것에 맞는 답이 이번 조사에는 없다.", ""]
         if provenance:
             lines += [f"출처: {provenance}", ""]
@@ -558,6 +640,30 @@ def render(
             ]
         else:
             lines += ["고른 상품에서 직전 조사보다 5% 넘게 오른 가격이 없다.", ""]
+        if v["costs"]:
+            lines += [
+                "### 원가 압력 (수입물가 → 소비자물가 품목)",
+                "",
+                "원료의 수입물가(원화기준)가 6개월 새 15% 넘게 오르면 신호가 켜진다."
+                " 가능성은 그 뒤 12개월 안에 짝지은 품목의 물가가 전체 물가보다 3% 넘게 더"
+                " 오른 비율이다. 품목군 평균이라 상품 하나의 가격을 말하지 않는다.",
+                "",
+                "| 원료 (수입물가) | 6개월 변화 | 신호 | 짝지은 소비자물가 품목 "
+                "| 12개월 안에 더 오를 가능성 |",
+                "|---|---|---|---|---|",
+            ]
+            for c in v["costs"]:
+                change = f"{c['change']:+.1%}" if c["change"] is not None else "-"
+                signal = (
+                    f"켜짐 ({c['start']}에 6개월 {c['start_change']:+.1%}, {c['until']}까지)"
+                    if c["active"]
+                    else "꺼짐"
+                )
+                lines.append(
+                    f"| {cost_label(c)} | {change} ({c['last']}) | {signal} "
+                    f"| {_items_text(c)} | {c['chance']['text'] or '-'} |"
+                )
+            lines.append("")
 
     if v["unanswered"]:
         lines += ["## 답하지 못한 것", ""]
@@ -572,4 +678,6 @@ def render(
     lines.append("")
     if provenance:
         lines += [f"출처: {provenance}", ""]
+    if v["cost_source"]:
+        lines += [f"원가 출처: {v['cost_source']}", ""]
     return "\n".join(lines)
