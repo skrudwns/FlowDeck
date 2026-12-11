@@ -628,17 +628,83 @@
    "analysis": "AN-0013",
    "title": "원자재 원화 가격이 크게 오르면, 그 원자재로 만드는 품목의 물가가 몇 달 뒤 더 오르나",
    "path": "docs/analysis/0013-cost-pressure-to-cpi.md",
-   "status": "결과 전",
-   "has_table": false,
-   "marks": [],
+   "status": "사전 등록",
+   "has_table": true,
+   "marks": [
+    "S4x는 짝을 정한 근거가 우리 가정뿐이라 등급 상한이 근거 약함이다(규칙 절)"
+   ],
    "rules": {
     "sha": "befb5a30cf5e3e857eafc368584bda73e8c47994",
     "day": "2026-12-11"
    },
-   "results": null,
+   "results": {
+    "sha": "ae7a9ec1ba887d0198c3c61fa7dbe5a60d6e27cb",
+    "day": "2026-12-11"
+   },
    "rule_changes": [],
    "acknowledged": [],
-   "signals": []
+   "signals": [
+    {
+     "analysis": "AN-0013",
+     "code": "S4",
+     "name": "원자재 원화 가격 급등 → 원료 품목 물가 (판정 짝)",
+     "grade": "근거 약함",
+     "rate": "66.2%",
+     "interval": "47.7~79.7%",
+     "threshold": "50%",
+     "baseline": "33.6%",
+     "diff": "+16.7~+45.5%p",
+     "p": "0.0005",
+     "judged": "71",
+     "units": "12",
+     "unit": "연도"
+    },
+    {
+     "analysis": "AN-0013",
+     "code": "S4b",
+     "name": "옥수수 원화 가격 급등 → 축산물 물가 (사료 경로)",
+     "grade": "근거 약함",
+     "rate": "88.9%",
+     "interval": "75.0~100.0%",
+     "threshold": "50%",
+     "baseline": "63.6%",
+     "diff": "+7.2~+43.3%p",
+     "p": "0.0035",
+     "judged": "18",
+     "units": "6",
+     "unit": "연도"
+    },
+    {
+     "analysis": "AN-0013",
+     "code": "S4x",
+     "name": "원자재 원화 가격 급등 → 품목 물가 (탐색 짝)",
+     "grade": "근거 약함",
+     "rate": "59.2%",
+     "interval": "38.2~74.5%",
+     "threshold": "50%",
+     "baseline": "31.3%",
+     "diff": "+8.9~+44.1%p",
+     "p": "0.0035",
+     "judged": "49",
+     "units": "14",
+     "unit": "연도"
+    },
+    {
+     "analysis": "AN-0013",
+     "code": "S5",
+     "name": "수입물가 품목 급등 → 원료 품목 물가",
+     "grade": "검증됨",
+     "rate": "86.0%",
+     "interval": "76.9~92.1%",
+     "threshold": "50%",
+     "baseline": "32.2%",
+     "diff": "+45.2~+62.2%p",
+     "p": "0.0025",
+     "judged": "43",
+     "units": "6",
+     "unit": "연도"
+    }
+   ]
   },
   {
    "analysis": "AN-0014",

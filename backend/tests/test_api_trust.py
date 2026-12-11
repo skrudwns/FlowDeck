@@ -47,7 +47,7 @@ def test_trust_overview(api, session_factory):
         )
         session.commit()
     data = api.get("/trust").json()
-    assert data["fdr_q"] == 0.1 and data["fdr_family"] == 11 and data["fdr_passed"] == 10
+    assert data["fdr_q"] == 0.1 and data["fdr_family"] == 15 and data["fdr_passed"] == 14
     assert sum(data["totals"].values()) == len(data["signals"])
     d1 = next(s for s in data["signals"] if s["id"] == "AN-0010:D1")
     assert d1["multiple_testing"] == "못 넘음"
