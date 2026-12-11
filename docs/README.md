@@ -45,6 +45,7 @@
 - [ADR-0021](adr/0021-purpose-driven-insights.md) 목적에 맞는 인사이트를 신뢰도와 함께 내주는 구조 (1단계 구현)
 - [ADR-0023](adr/0023-leading-price-signals.md) 인상 발표보다 앞선 신호: 원가 → 발표 → 매장 반영 사슬, 데이터 이용 조건 (제안)
 - [ADR-0024](adr/0024-cost-series.md) 원가 지표 수집: World Bank 원자재 월별 가격, ECOS 환율·물가지수를 `cost_series`로
+- [ADR-0025](adr/0025-trust-indicators.md) 신뢰도 지표: 근거 카드, 사전 등록 대장, 시험한 신호와 다중 검정 보정, 실제 성적 감시, 데이터 상태, 바뀐 기록 (제안)
 
 ## 트러블슈팅
 
@@ -70,6 +71,8 @@
 - [AN-0010](analysis/0010-baselines-and-intervals.md) 브리프 카드 기준선·구간 재평가: 최저가 체인 2종·분류별 단위가격 최저는 검증됨, 전체 최저가 체인은 단순 규칙보다 낫지 않음
 - [AN-0011](analysis/0011-price-hike-pass-through.md) 제조사 인상 발표의 소매가 반영: 아직 안 올린 체인도 6주 안에 71% 인상(발표 없는 상품 30%), 구간이 넓어 근거 약함
 - [AN-0012](analysis/0012-chain-and-maker-spread.md) 한 체인이 먼저 올리면, 한 제조사 상품이 여럿 오르면 나머지도 따라 오르나 (둘 다 탈락)
+- [AN-0014](analysis/0014-validity-review.md) 분석 시스템 타당성 점검: 통계 장치는 BY·이동 블록에서도 결론 유지, 위협은 매입처 질문 틀과 자료의 어긋남과 백테스트의 표본 밖 한계, 최저가 체인 적중의 27~30%가 공동 1위
+- [AN-0015](analysis/0015-blind-holdout.md) 처음 보는 과거 자료(2021~2024)로 브리프 카드 블라인드 시험. 검증된 예측 셋 모두 재현
 
 ## 포트폴리오
 

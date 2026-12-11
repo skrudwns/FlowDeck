@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FlowDeck API",
-    "description": "수집 대상, 가격 이력, 수집 실행 이력 조회와 수동 실행·주기·대상 관리",
+    "description": "수집 대상, 가격 이력, 수집 실행 이력 조회와 수동 실행·주기·대상 관리, 신뢰도(근거 카드, 대장, 실제 성적)",
     "version": "0.1.0"
   },
   "paths": {
@@ -858,10 +858,202 @@
           }
         }
       }
+    },
+    "/insights": {
+      "get": {
+        "tags": [
+          "trust"
+        ],
+        "summary": "List Insights",
+        "description": "카드 목록의 인사이트. 채점하는 카드는 실제 성적 감시 상태가 붙는다.",
+        "operationId": "list_insights_insights_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InsightOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Insights Insights Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/insights/{key}/evidence": {
+      "get": {
+        "tags": [
+          "trust"
+        ],
+        "summary": "Get Evidence",
+        "description": "근거 카드: 무엇에 답하나, 얼마나 맞았나, 무엇보다 나은가, 규칙을 언제 정했나, 실제로는 등.",
+        "operationId": "get_evidence_insights__key__evidence_get",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/trust": {
+      "get": {
+        "tags": [
+          "trust"
+        ],
+        "summary": "Get Trust",
+        "description": "사전 등록 대장, 시험한 모든 신호와 다중 검정, 실제 성적, 바뀐 기록.",
+        "operationId": "get_trust_trust_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrustOut"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AnalysisOut": {
+        "properties": {
+          "analysis": {
+            "type": "string",
+            "title": "Analysis"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "rules_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules Commit"
+          },
+          "rules_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules Day"
+          },
+          "results_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Results Commit"
+          },
+          "results_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Results Day"
+          },
+          "acknowledged": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Acknowledged"
+          },
+          "unacknowledged": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unacknowledged"
+          },
+          "marks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Marks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "analysis",
+          "title",
+          "path",
+          "status",
+          "rules_commit",
+          "rules_day",
+          "results_commit",
+          "results_day",
+          "acknowledged",
+          "unacknowledged",
+          "marks"
+        ],
+        "title": "AnalysisOut",
+        "description": "사전 등록 대장의 분석 하나."
+      },
       "AuditLogOut": {
         "properties": {
           "id": {
@@ -908,6 +1100,64 @@
         ],
         "title": "AuditLogOut"
       },
+      "ChangeOut": {
+        "properties": {
+          "changed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Changed At"
+          },
+          "insight": {
+            "type": "string",
+            "title": "Insight"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "old": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old"
+          },
+          "new": {
+            "type": "string",
+            "title": "New"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changed_at",
+          "insight",
+          "field",
+          "old",
+          "new",
+          "reason",
+          "link"
+        ],
+        "title": "ChangeOut"
+      },
       "ErrorOut": {
         "properties": {
           "detail": {
@@ -922,6 +1172,69 @@
         "title": "ErrorOut",
         "description": "제어 요청을 받을 수 없을 때. detail에 이유를 담는다."
       },
+      "EvidenceOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "limits": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limits"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "label",
+          "rows",
+          "limits",
+          "source"
+        ],
+        "title": "EvidenceOut",
+        "description": "근거 카드 한 장. 칸 순서는 마크다운 카드와 같다."
+      },
+      "EvidenceRow": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "value"
+        ],
+        "title": "EvidenceRow"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -934,6 +1247,106 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InsightOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "signal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signal"
+          },
+          "monitor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monitor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "label",
+          "question",
+          "rate",
+          "low",
+          "high",
+          "baseline",
+          "signal"
+        ],
+        "title": "InsightOut",
+        "description": "카드 목록의 인사이트 하나와 지금 보이는 등급."
       },
       "JobOut": {
         "properties": {
@@ -1107,6 +1520,209 @@
         ],
         "title": "LatestResult",
         "description": "상품의 가장 최근 수집 결과. 실패했으면 가격은 비어 있다."
+      },
+      "LiveOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "briefs": {
+            "type": "integer",
+            "title": "Briefs"
+          },
+          "judged": {
+            "type": "integer",
+            "title": "Judged"
+          },
+          "hits": {
+            "type": "integer",
+            "title": "Hits"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate"
+          },
+          "interval": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval"
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "stated_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stated Rate"
+          },
+          "backtest": {
+            "type": "number",
+            "title": "Backtest"
+          },
+          "baseline": {
+            "type": "number",
+            "title": "Baseline"
+          },
+          "brier": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brier"
+          },
+          "brier_baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brier Baseline"
+          },
+          "skill": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill"
+          },
+          "paired": {
+            "type": "integer",
+            "title": "Paired"
+          },
+          "baseline_live": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Live"
+          },
+          "paired_diff": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paired Diff"
+          },
+          "paired_interval": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paired Interval"
+          },
+          "paired_sequence": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paired Sequence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "briefs",
+          "judged",
+          "hits",
+          "rate",
+          "interval",
+          "sequence",
+          "status",
+          "reason",
+          "stated_rate",
+          "backtest",
+          "baseline",
+          "brier",
+          "brier_baseline",
+          "skill",
+          "paired",
+          "baseline_live",
+          "paired_diff",
+          "paired_interval",
+          "paired_sequence"
+        ],
+        "title": "LiveOut",
+        "description": "내보낸 카드의 실제 성적 (ADR-0025 5절)."
       },
       "PriceChangeOut": {
         "properties": {
@@ -1821,6 +2437,87 @@
         "title": "SellerSignalOut",
         "description": "판매처 가격과 그 위치. 가격만으로 할인 여부를 판정하지 않는다 (AN-0004)."
       },
+      "SignalOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "grade": {
+            "type": "string",
+            "title": "Grade"
+          },
+          "rate": {
+            "type": "string",
+            "title": "Rate"
+          },
+          "interval": {
+            "type": "string",
+            "title": "Interval"
+          },
+          "threshold": {
+            "type": "string",
+            "title": "Threshold"
+          },
+          "baseline": {
+            "type": "string",
+            "title": "Baseline"
+          },
+          "diff": {
+            "type": "string",
+            "title": "Diff"
+          },
+          "p": {
+            "type": "string",
+            "title": "P"
+          },
+          "multiple_testing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multiple Testing"
+          },
+          "judged": {
+            "type": "string",
+            "title": "Judged"
+          },
+          "units": {
+            "type": "string",
+            "title": "Units"
+          },
+          "analysis_status": {
+            "type": "string",
+            "title": "Analysis Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "grade",
+          "rate",
+          "interval",
+          "threshold",
+          "baseline",
+          "diff",
+          "p",
+          "multiple_testing",
+          "judged",
+          "units",
+          "analysis_status"
+        ],
+        "title": "SignalOut",
+        "description": "대장의 신호 하나. 떨어진 것도 지우지 않는다."
+      },
       "SignalRules": {
         "properties": {
           "change_min_pct": {
@@ -1848,6 +2545,78 @@
           "usual_days"
         ],
         "title": "SignalRules"
+      },
+      "TrustOut": {
+        "properties": {
+          "insights": {
+            "items": {
+              "$ref": "#/components/schemas/InsightOut"
+            },
+            "type": "array",
+            "title": "Insights"
+          },
+          "live": {
+            "items": {
+              "$ref": "#/components/schemas/LiveOut"
+            },
+            "type": "array",
+            "title": "Live"
+          },
+          "analyses": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisOut"
+            },
+            "type": "array",
+            "title": "Analyses"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/SignalOut"
+            },
+            "type": "array",
+            "title": "Signals"
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Totals"
+          },
+          "fdr_q": {
+            "type": "number",
+            "title": "Fdr Q"
+          },
+          "fdr_family": {
+            "type": "integer",
+            "title": "Fdr Family"
+          },
+          "fdr_passed": {
+            "type": "integer",
+            "title": "Fdr Passed"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeOut"
+            },
+            "type": "array",
+            "title": "Changes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "insights",
+          "live",
+          "analyses",
+          "signals",
+          "totals",
+          "fdr_q",
+          "fdr_family",
+          "fdr_passed",
+          "changes"
+        ],
+        "title": "TrustOut",
+        "description": "신뢰도 한눈에: 인사이트, 실제 성적, 사전 등록 대장, 시험한 신호, 다중 검정, 바뀐 기록."
       },
       "ValidationError": {
         "properties": {

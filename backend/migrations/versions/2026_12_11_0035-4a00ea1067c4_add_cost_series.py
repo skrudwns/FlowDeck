@@ -1,7 +1,7 @@
 """add cost series
 
 Revision ID: 4a00ea1067c4
-Revises: 93056eed8186
+Revises: 7c3d9e1f2a50
 Create Date: 2026-12-11 00:35:13.162094
 
 """
@@ -13,7 +13,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "4a00ea1067c4"
-down_revision: str | Sequence[str] | None = "93056eed8186"
+down_revision: str | Sequence[str] | None = "7c3d9e1f2a50"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

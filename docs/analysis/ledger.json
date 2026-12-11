@@ -1,0 +1,749 @@
+{
+ "notes": [
+  {
+   "analysis": "AN-0001",
+   "title": "다나와에서 1주 모은 가격은 어떻게 움직이나",
+   "path": "docs/analysis/0001-danawa-first-week.md",
+   "status": "사후",
+   "has_table": false,
+   "marks": [],
+   "rules": {
+    "sha": "e1585b2dc367e8c7932bb5ddf0cd1fae4ead237f",
+    "day": "2026-11-01"
+   },
+   "results": {
+    "sha": "e1585b2dc367e8c7932bb5ddf0cd1fae4ead237f",
+    "day": "2026-11-01"
+   },
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": []
+  },
+  {
+   "analysis": "AN-0002",
+   "title": "급락·변화 감지 알고리즘은 믿을 만한가",
+   "path": "docs/analysis/0002-change-point-validation.md",
+   "status": "사후",
+   "has_table": false,
+   "marks": [],
+   "rules": {
+    "sha": "e90d54e969c29a8578ef90674e3f01ed4ea10d14",
+    "day": "2026-11-02"
+   },
+   "results": {
+    "sha": "e90d54e969c29a8578ef90674e3f01ed4ea10d14",
+    "day": "2026-11-02"
+   },
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": []
+  },
+  {
+   "analysis": "AN-0003",
+   "title": "판매점 간 가격 비교와 할인 판별",
+   "path": "docs/analysis/0003-store-prices-and-discounts.md",
+   "status": "사후",
+   "has_table": false,
+   "marks": [],
+   "rules": {
+    "sha": "6fc51f940973816fe5eaf1dbaf0fbc236ae9f094",
+    "day": "2026-11-02"
+   },
+   "results": {
+    "sha": "6fc51f940973816fe5eaf1dbaf0fbc236ae9f094",
+    "day": "2026-11-02"
+   },
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": []
+  },
+  {
+   "analysis": "AN-0004",
+   "title": "2년 이력이 있으면 가격만으로 세일을 더 잘 찾나, 우리 계산이 공식 통계·선행 연구와 맞나",
+   "path": "docs/analysis/0004-price-history-and-benchmarks.md",
+   "status": "사후",
+   "has_table": false,
+   "marks": [],
+   "rules": {
+    "sha": "a65a724549e877e66c94c40edf8acdf03d7e0d5c",
+    "day": "2026-11-04"
+   },
+   "results": {
+    "sha": "a65a724549e877e66c94c40edf8acdf03d7e0d5c",
+    "day": "2026-11-04"
+   },
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": []
+  },
+  {
+   "analysis": "AN-0005",
+   "title": "포털에 넣은 가격 신호는 정답이 있는 데이터에서 맞고, 다나와에서는 얼마나 자주 나나",
+   "path": "docs/analysis/0005-portal-price-signals.md",
+   "status": "사후",
+   "has_table": false,
+   "marks": [],
+   "rules": {
+    "sha": "92a37d0726477f87b6b1a7e9c72e8ebdb6c01e81",
+    "day": "2026-11-04"
+   },
+   "results": {
+    "sha": "92a37d0726477f87b6b1a7e9c72e8ebdb6c01e81",
+    "day": "2026-11-04"
+   },
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": []
+  },
+  {
+   "analysis": "AN-0006",
+   "title": "레코드 작업의 데이터 점검은 구조 변경을 잡고, 실데이터의 평소 흔들림에는 얼마나 걸리나",
+   "path": "docs/analysis/0006-record-data-checks.md",
+   "status": "사후",
+   "has_table": false,
+   "marks": [],
+   "rules": {
+    "sha": "cdc8bbd143070910677e25bb56b0a31171ec8b39",
+    "day": "2026-12-04"
+   },
+   "results": {
+    "sha": "cdc8bbd143070910677e25bb56b0a31171ec8b39",
+    "day": "2026-12-04"
+   },
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": []
+  },
+  {
+   "analysis": "AN-0007",
+   "title": "문제 구간 알림과 기준 다시 잡기로 메일이 몇 통으로 주나",
+   "path": "docs/analysis/0007-incident-alerts.md",
+   "status": "사후",
+   "has_table": false,
+   "marks": [],
+   "rules": {
+    "sha": "2480c90a5beb124879a3842b4ee869b65dd723b2",
+    "day": "2026-12-04"
+   },
+   "results": {
+    "sha": "2480c90a5beb124879a3842b4ee869b65dd723b2",
+    "day": "2026-12-04"
+   },
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": []
+  },
+  {
+   "analysis": "AN-0008",
+   "title": "참가격 2년치로 가격 브리프 카드 백테스트",
+   "path": "docs/analysis/0008-price-brief-backtest.md",
+   "status": "사전 등록",
+   "has_table": true,
+   "marks": [
+    "옛 등급(통과/탈락). C1, C1b는 AN-0010에서 다시 평가했다."
+   ],
+   "rules": {
+    "sha": "cc1fcb397a4907827e2182ab6cc956fb37ad3423",
+    "day": "2026-12-09"
+   },
+   "results": {
+    "sha": "beb2ca09996e429f9235a3b0882e4b98dab9d04f",
+    "day": "2026-12-09"
+   },
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": [
+    {
+     "analysis": "AN-0008",
+     "code": "C1",
+     "name": "이번 조사 최저가 체인",
+     "grade": "통과",
+     "rate": "75.2%",
+     "interval": "-",
+     "threshold": "70%",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "15,948",
+     "units": "46",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0008",
+     "code": "C1b",
+     "name": "두 조사 연속 최저가 체인",
+     "grade": "통과",
+     "rate": "84.5%",
+     "interval": "-",
+     "threshold": "70%",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "11,316",
+     "units": "46",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0008",
+     "code": "C2",
+     "name": "시장 가격대 ±5%",
+     "grade": "탈락",
+     "rate": "72.7%",
+     "interval": "-",
+     "threshold": "80%",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "16,831",
+     "units": "46",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0008",
+     "code": "C3",
+     "name": "크게 싼 가격이 되돌아 오름",
+     "grade": "탈락",
+     "rate": "18.2%",
+     "interval": "-",
+     "threshold": "60%",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "16,828",
+     "units": "46",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0008",
+     "code": "C4",
+     "name": "5% 인상 유지",
+     "grade": "탈락",
+     "rate": "69.1%",
+     "interval": "-",
+     "threshold": "70%",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "8,068",
+     "units": "46",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0008",
+     "code": "C4b",
+     "name": "다른 체인 따라 오름",
+     "grade": "탈락",
+     "rate": "51.0% (1.34배)",
+     "interval": "-",
+     "threshold": "기준선의 1.5배",
+     "baseline": "38.1%",
+     "diff": "-",
+     "p": "-",
+     "judged": "-",
+     "units": "46",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0008",
+     "code": "C5",
+     "name": "가공·생활용품 반기 방향",
+     "grade": "탈락",
+     "rate": "61.6%",
+     "interval": "-",
+     "threshold": "70%",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "1,189",
+     "units": "-",
+     "unit": "창"
+    }
+   ]
+  },
+  {
+   "analysis": "AN-0009",
+   "title": "새 브리프 카드 검증 (체인 위치, 분류 단위가격, 평소 가격 복귀)",
+   "path": "docs/analysis/0009-new-brief-cards.md",
+   "status": "사전 등록",
+   "has_table": true,
+   "marks": [
+    "옛 등급(통과/탈락). 통과한 카드는 AN-0010에서 다시 평가했다."
+   ],
+   "rules": {
+    "sha": "fdb84f306f48664ff4dd628984557dfa141891ed",
+    "day": "2026-12-10"
+   },
+   "results": {
+    "sha": "fe844fb4b74cfc4239293ed92860a00959eae839",
+    "day": "2026-12-10"
+   },
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": [
+    {
+     "analysis": "AN-0009",
+     "code": "D1",
+     "name": "전체 최저가 체인",
+     "grade": "통과",
+     "rate": "90.9%",
+     "interval": "-",
+     "threshold": "90%",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "44",
+     "units": "48",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0009",
+     "code": "D2",
+     "name": "체인 위치 ±2%p",
+     "grade": "탈락",
+     "rate": "76.8%",
+     "interval": "-",
+     "threshold": "80%",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "276",
+     "units": "48",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0009",
+     "code": "D3",
+     "name": "체인 위치 변화",
+     "grade": "통과",
+     "rate": "74.6%",
+     "interval": "-",
+     "threshold": "70%",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "59",
+     "units": "48",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0009",
+     "code": "E1",
+     "name": "분류별 단위가격 최저",
+     "grade": "통과",
+     "rate": "81.4%",
+     "interval": "-",
+     "threshold": "70%",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "2,881",
+     "units": "48",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0009",
+     "code": "F1",
+     "name": "평소 가격보다 크게 낮음 → 돌아옴",
+     "grade": "탈락",
+     "rate": "46.3%",
+     "interval": "-",
+     "threshold": "60%",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "4,505",
+     "units": "48",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0009",
+     "code": "C4'",
+     "name": "이마트·현대백화점 인상 유지",
+     "grade": "통과",
+     "rate": "74.2%",
+     "interval": "-",
+     "threshold": "70%, 30건 이상",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "62",
+     "units": "1",
+     "unit": "조사일"
+    }
+   ]
+  },
+  {
+   "analysis": "AN-0010",
+   "title": "브리프 카드를 기준선과 구간으로 다시 평가",
+   "path": "docs/analysis/0010-baselines-and-intervals.md",
+   "status": "사전 등록",
+   "has_table": true,
+   "marks": [
+    "재평가. AN-0008·0009에서 적중률을 이미 본 카드에 기준선과 구간 규칙을 새로 정했다."
+   ],
+   "rules": {
+    "sha": "0ba75ec84051fc29c7fa07a85d2c699c492e0dd1",
+    "day": "2026-12-10"
+   },
+   "results": {
+    "sha": "41e20659c742c95faae763cdc68d5d29391bdf3d",
+    "day": "2026-12-10"
+   },
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": [
+    {
+     "analysis": "AN-0010",
+     "code": "C1",
+     "name": "이번 조사 최저가 체인",
+     "grade": "검증됨",
+     "rate": "75.4%",
+     "interval": "73.6~77.2%",
+     "threshold": "70%",
+     "baseline": "67.4%",
+     "diff": "+6.3~+9.6%p",
+     "p": "0.0005",
+     "judged": "16,780",
+     "units": "47",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0010",
+     "code": "C1b",
+     "name": "두 조사 연속 최저가 체인",
+     "grade": "검증됨",
+     "rate": "84.7%",
+     "interval": "83.1~86.1%",
+     "threshold": "70%",
+     "baseline": "74.6%",
+     "diff": "+8.6~+11.3%p",
+     "p": "0.0005",
+     "judged": "11,942",
+     "units": "46",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0010",
+     "code": "D1",
+     "name": "전체 최저가 체인",
+     "grade": "근거 약함",
+     "rate": "90.9%",
+     "interval": "81.8~97.7%",
+     "threshold": "90%",
+     "baseline": "93.2%",
+     "diff": "-6.8~0.0%p",
+     "p": "1.0000",
+     "judged": "44",
+     "units": "44",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0010",
+     "code": "D3",
+     "name": "12주 위치 변화",
+     "grade": "근거 약함",
+     "rate": "74.6%",
+     "interval": "61.1~86.7%",
+     "threshold": "70%",
+     "baseline": "38.1%",
+     "diff": "+29.4~+43.0%p",
+     "p": "0.0005",
+     "judged": "59",
+     "units": "31",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0010",
+     "code": "E1",
+     "name": "분류별 단위가격 최저",
+     "grade": "검증됨",
+     "rate": "81.4%",
+     "interval": "79.4~83.5%",
+     "threshold": "70%",
+     "baseline": "74.4%",
+     "diff": "+4.7~+9.3%p",
+     "p": "0.0005",
+     "judged": "2,881",
+     "units": "47",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0010",
+     "code": "C4'",
+     "name": "이마트·현대백화점 인상 유지",
+     "grade": "근거 약함",
+     "rate": "74.2%",
+     "interval": "-",
+     "threshold": "70%",
+     "baseline": "70.1%",
+     "diff": "-",
+     "p": "-",
+     "judged": "62",
+     "units": "1",
+     "unit": "조사일"
+    }
+   ]
+  },
+  {
+   "analysis": "AN-0011",
+   "title": "제조사 가격 인상 발표는 소매가에 언제 반영되나",
+   "path": "docs/analysis/0011-price-hike-pass-through.md",
+   "status": "사전 등록",
+   "has_table": true,
+   "marks": [],
+   "rules": {
+    "sha": "8c7dcc02b05d781a74e19a4f8af85d6226377cc9",
+    "day": "2026-12-10"
+   },
+   "results": {
+    "sha": "3ee36c7bd3783ceba4e6c75053da22b162cbfb7f",
+    "day": "2026-12-10"
+   },
+   "rule_changes": [],
+   "acknowledged": [
+    {
+     "sha": "3ee36c7bd3783ceba4e6c75053da22b162cbfb7f",
+     "day": "2026-12-10"
+    }
+   ],
+   "signals": [
+    {
+     "analysis": "AN-0011",
+     "code": "H1",
+     "name": "곧 오른다",
+     "grade": "근거 약함",
+     "rate": "71.4%",
+     "interval": "55.2~83.3%",
+     "threshold": "70%",
+     "baseline": "30.1%",
+     "diff": "+15.2~+57.0%p",
+     "p": "0.0045",
+     "judged": "126",
+     "units": "15",
+     "unit": "발표"
+    },
+    {
+     "analysis": "AN-0011",
+     "code": "H2",
+     "name": "미리 살 틈",
+     "grade": "기술 통계",
+     "rate": "100%",
+     "interval": "-",
+     "threshold": "60%",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "27",
+     "units": "12",
+     "unit": "발표"
+    },
+    {
+     "analysis": "AN-0011",
+     "code": "H3",
+     "name": "체인 순서",
+     "grade": "기술 통계",
+     "rate": "-",
+     "interval": "-",
+     "threshold": "-",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "-",
+     "units": "-",
+     "unit": "발표"
+    }
+   ]
+  },
+  {
+   "analysis": "AN-0012",
+   "title": "한 체인이 먼저 올리면, 한 제조사 상품이 여럿 오르면, 나머지도 따라 오르나",
+   "path": "docs/analysis/0012-chain-and-maker-spread.md",
+   "status": "사전 등록",
+   "has_table": true,
+   "marks": [],
+   "rules": {
+    "sha": "c4d2938fda2b4b517a6df127dbee38db57ab7cc0",
+    "day": "2026-12-11"
+   },
+   "results": {
+    "sha": "2b81b3d4ba537c4fd9d59c85c725c2e243306e84",
+    "day": "2026-12-11"
+   },
+   "rule_changes": [],
+   "acknowledged": [
+    {
+     "sha": "2b81b3d4ba537c4fd9d59c85c725c2e243306e84",
+     "day": "2026-12-11"
+    }
+   ],
+   "signals": [
+    {
+     "analysis": "AN-0012",
+     "code": "S1",
+     "name": "체인 따라 올림 (8주)",
+     "grade": "탈락",
+     "rate": "20.1%",
+     "interval": "17.0~23.6%",
+     "threshold": "50%",
+     "baseline": "11.6%",
+     "diff": "+6.2~+11.2%p",
+     "p": "0.0005",
+     "judged": "3,595",
+     "units": "40",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0012",
+     "code": "S2",
+     "name": "제조사 번짐 (12주)",
+     "grade": "탈락",
+     "rate": "43.4%",
+     "interval": "32.1~54.5%",
+     "threshold": "50%",
+     "baseline": "36.0%",
+     "diff": "-1.8~+18.5%p",
+     "p": "0.0645",
+     "judged": "242",
+     "units": "19",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0012",
+     "code": "S3",
+     "name": "행사 줄어듦",
+     "grade": "기술 통계",
+     "rate": "55.6% (안 올림 35.2%)",
+     "interval": "-",
+     "threshold": "-",
+     "baseline": "-",
+     "diff": "-",
+     "p": "-",
+     "judged": "8,231",
+     "units": "-",
+     "unit": "관측"
+    }
+   ]
+  },
+  {
+   "analysis": "AN-0014",
+   "title": "우리 분석 시스템은 목적, 데이터, 정확성 설계에서 타당한가",
+   "path": "docs/analysis/0014-validity-review.md",
+   "status": "사후",
+   "has_table": false,
+   "marks": [],
+   "rules": {
+    "sha": "8eebbf5b331374d189b8802235807048551e5f5e",
+    "day": "2026-12-11"
+   },
+   "results": {
+    "sha": "8eebbf5b331374d189b8802235807048551e5f5e",
+    "day": "2026-12-11"
+   },
+   "rule_changes": [],
+   "acknowledged": [],
+   "signals": []
+  },
+  {
+   "analysis": "AN-0015",
+   "title": "처음 보는 과거 자료(2021~2024)에서도 브리프 카드가 맞나",
+   "path": "docs/analysis/0015-blind-holdout.md",
+   "status": "사전 등록",
+   "has_table": true,
+   "marks": [
+    "D1, D3는 규칙 절의 보조 결과라 등급을 매기지 않고 다중 검정 묶음에 넣지 않는다"
+   ],
+   "rules": {
+    "sha": "bb2533bd5e5dca18ca0519f5d57939e14edb7a4f",
+    "day": "2026-12-11"
+   },
+   "results": {
+    "sha": "a7a1aaa82ec830574a510510a1c98edaf8e11be2",
+    "day": "2026-12-11"
+   },
+   "rule_changes": [],
+   "acknowledged": [
+    {
+     "sha": "a7a1aaa82ec830574a510510a1c98edaf8e11be2",
+     "day": "2026-12-11"
+    }
+   ],
+   "signals": [
+    {
+     "analysis": "AN-0015",
+     "code": "C1",
+     "name": "이번 조사 최저가 체인 (블라인드)",
+     "grade": "검증됨",
+     "rate": "79.7%",
+     "interval": "78.0~81.2%",
+     "threshold": "70%",
+     "baseline": "63.8%",
+     "diff": "+14.3~+17.4%p",
+     "p": "0.0005",
+     "judged": "23,622",
+     "units": "120",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0015",
+     "code": "C1b",
+     "name": "두 조사 연속 최저가 체인 (블라인드)",
+     "grade": "검증됨",
+     "rate": "85.1%",
+     "interval": "83.9~86.4%",
+     "threshold": "70%",
+     "baseline": "71.1%",
+     "diff": "+12.5~+15.9%p",
+     "p": "0.0005",
+     "judged": "17,442",
+     "units": "119",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0015",
+     "code": "E1",
+     "name": "분류별 단위가격 최저 (블라인드)",
+     "grade": "검증됨",
+     "rate": "83.1%",
+     "interval": "81.4~84.9%",
+     "threshold": "70%",
+     "baseline": "68.9%",
+     "diff": "+12.0~+16.5%p",
+     "p": "0.0005",
+     "judged": "2,205",
+     "units": "120",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0015",
+     "code": "D1",
+     "name": "전체 최저가 체인 (블라인드, 보조)",
+     "grade": "기술 통계",
+     "rate": "91.7%",
+     "interval": "84.7~97.2%",
+     "threshold": "90%",
+     "baseline": "97.2%",
+     "diff": "-12.5~+1.4%p",
+     "p": "-",
+     "judged": "72",
+     "units": "72",
+     "unit": "조사일"
+    },
+    {
+     "analysis": "AN-0015",
+     "code": "D3",
+     "name": "12주 위치 변화 (블라인드, 보조)",
+     "grade": "기술 통계",
+     "rate": "81.2%",
+     "interval": "75.5~86.8%",
+     "threshold": "70%",
+     "baseline": "43.5%",
+     "diff": "+33.7~+41.8%p",
+     "p": "-",
+     "judged": "176",
+     "units": "95",
+     "unit": "조사일"
+    }
+   ]
+  }
+ ]
+}

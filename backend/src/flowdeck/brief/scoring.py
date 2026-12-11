@@ -1,43 +1,105 @@
-"""브리프 카드를 기록하고 다음 조사일로 채점한다 (ADR-0020).
+"""브리프 카드를 기록하고 다음 조사일로 채점한다 (ADR-0020). 실제 성적 감시는 track_record.py.
 
-카드의 적중률(84.5%, 75.2%)은 과거 자료로 잰 백테스트 값이다(AN-0008). 실제로 내보낸 카드가
+카드의 적중률은 과거 자료로 잰 백테스트 값이다(AN-0010). 실제로 내보낸 카드가
 다음 조사일에도 맞았는지 세어 브리프에 같이 보인다. 판정은 AN-0008과 같다:
 - 다음 조사일에 체인 3곳 이상 가격이 있고, 카드가 이름 붙인 체인 중 하나라도 가격이 있어야 판정한다
 - 이름 붙인 체인 중 하나가 다음 조사일에도 가장 싸면(공동 1위 포함) 맞음
+
+단순 규칙(AN-0010 기준선: 그 상품에서 지금까지 가장 자주 최저가였던 체인, 지금 가격이 있는
+체인 중에서)이 이름 붙였을 체인도 같은 카드에 남기고 같은 판정으로 채점한다(AN-0014).
+백테스트의 기준선 적중률을 고정값으로 쓰지 않고, 실제 기간에 같은 카드끼리 짝지어 비교한다.
 """
 
 from collections import defaultdict
-from dataclasses import dataclass
 from datetime import date
 from statistics import median
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from flowdeck.brief.cards import MIN_CHAINS, Brief
-from flowdeck.brief.catalog import CATALOG
+from flowdeck.brief.catalog import CATALOG, CATALOG_VERSION
 from flowdeck.models import BriefClaim, PriceObservation
 
 SEP = "·"
-# 실제 적중률이 백테스트보다 이만큼 낮고 판정이 이만큼 쌓이면 브리프에 경고를 붙인다
-WARN_GAP = 0.10
-WARN_MIN_JUDGED = 100
+# 실제로 채점하는 카드 종류
+SCORED_KINDS = ("confirmed", "current")
 
 
-def record_claims(session: Session, brief: Brief) -> int:
-    """브리프의 카드를 남긴다. 이미 있는 (조사일, 상품, 종류)는 그대로 둔다. 커밋은 부르는 쪽."""
+def _stated(kind: str, silent: frozenset[str]) -> dict:
+    """내보낼 때 말한 적중률과 카드 목록 판 (ADR-0025 5절). 강등해 말하지 않았으면 비운다."""
+    rate = None if kind in silent else CATALOG[kind].rate
+    return {"stated_rate": rate, "catalog_version": CATALOG_VERSION}
+
+
+def habit_chains(
+    session: Session, day: date, goods: set[str], chains: tuple[str, ...]
+) -> dict[str, list[str]]:
+    """상품마다 단순 규칙이 이름 붙일 체인: day까지 가장 자주 최저가였던 체인(공동이면 모두).
+
+    AN-0010과 같다. 체인 가격은 점포 가격의 중앙값, 최저가 횟수는 day 조사일까지 센다.
+    day에 가격이 있는 체인 중에서만 고른다.
+    """
+    if not goods:
+        return {}
+    rows = session.execute(
+        select(
+            PriceObservation.good_id, PriceObservation.survey_date,
+            PriceObservation.chain, PriceObservation.price,
+        ).where(
+            PriceObservation.survey_date <= day,
+            PriceObservation.good_id.in_(goods),
+            PriceObservation.chain.in_(chains),
+        )
+    ).all()  # fmt: skip
+    stores: dict[tuple[str, date, str], list[float]] = defaultdict(list)
+    for good, survey, chain, price in rows:
+        stores[(good, survey, chain)].append(price)
+    by_date: dict[tuple[str, date], dict[str, float]] = defaultdict(dict)
+    for (good, survey, chain), prices in stores.items():
+        by_date[(good, survey)][chain] = median(prices)
+    wins: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for (good, _), prices in by_date.items():
+        low = min(prices.values())
+        for chain, price in prices.items():
+            if price == low:
+                wins[good][chain] += 1
+    out = {}
+    for good in goods:
+        now = by_date.get((good, day), {})
+        if not now:
+            continue
+        top = max(wins[good][c] for c in now)
+        out[good] = [c for c in chains if c in now and wins[good][c] == top]
+    return out
+
+
+def record_claims(
+    session: Session,
+    brief: Brief,
+    silent: frozenset[str] = frozenset(),
+    chains: tuple[str, ...] | None = None,
+) -> int:
+    """브리프의 카드를 남긴다. 이미 있는 (조사일, 상품, 종류)는 그대로 둔다. 커밋은 부르는 쪽.
+
+    chains를 주면 단순 규칙이 이름 붙였을 체인도 같이 남긴다.
+    """
     day = date.fromisoformat(brief.date)
+    habit = habit_chains(session, day, {c.good_id for c in brief.cards}, chains) if chains else {}
     values = []
     for card in brief.cards:
+        base = SEP.join(habit[card.good_id]) if card.good_id in habit else None
         values.append(
             {"survey_date": day, "good_id": card.good_id, "kind": "current",
-             "chains": SEP.join(card.cheapest)}
+             "chains": SEP.join(card.cheapest), "baseline_chains": base,
+             **_stated("current", silent)}
         )  # fmt: skip
         if card.confirmed:
             values.append(
                 {"survey_date": day, "good_id": card.good_id, "kind": "confirmed",
-                 "chains": SEP.join(card.confirmed)}
+                 "chains": SEP.join(card.confirmed), "baseline_chains": base,
+                 **_stated("confirmed", silent)}
             )  # fmt: skip
     if not values:
         return 0
@@ -77,6 +139,17 @@ def judge(named: list[str], prices: dict[str, float]) -> bool | None:
     return any(prices.get(c) == low for c in named)
 
 
+def judge_baseline(hit: bool | None, habit: list[str], prices: dict[str, float]) -> bool | None:
+    """단순 규칙의 판정. 카드를 판정한 경우에만 낸다(AN-0010: 같은 판정 대상에서 비교).
+
+    단순 규칙의 체인이 다음 조사에 가격이 없으면 틀림이다.
+    """
+    if hit is None or not habit:
+        return None
+    low = min(prices.values())
+    return any(prices.get(c) == low for c in habit)
+
+
 def score_claims(session: Session, chains: tuple[str, ...]) -> int:
     """다음 조사일이 들어온 채점 전 카드를 채점한다. 채점한 수. 커밋은 부르는 쪽."""
     pending = session.scalars(select(BriefClaim).where(BriefClaim.scored_date.is_(None))).all()
@@ -92,43 +165,10 @@ def score_claims(session: Session, chains: tuple[str, ...]) -> int:
         prices = _chain_prices(session, day, {c.good_id for c in claims}, chains)
         for claim in claims:
             claim.scored_date = day
-            claim.hit = judge(claim.chains.split(SEP), prices.get(claim.good_id, {}))
+            good_prices = prices.get(claim.good_id, {})
+            claim.hit = judge(claim.chains.split(SEP), good_prices)
+            if claim.baseline_chains:
+                claim.baseline_hit = judge_baseline(
+                    claim.hit, claim.baseline_chains.split(SEP), good_prices
+                )
     return sum(len(c) for c in by_next.values())
-
-
-@dataclass(frozen=True)
-class LiveRate:
-    kind: str
-    briefs: int
-    judged: int
-    hits: int
-
-    @property
-    def rate(self) -> float | None:
-        return self.hits / self.judged if self.judged else None
-
-    @property
-    def backtest(self) -> float:
-        return CATALOG[self.kind].rate
-
-    @property
-    def warning(self) -> bool:
-        rate = self.rate
-        return (
-            rate is not None and self.judged >= WARN_MIN_JUDGED and rate < self.backtest - WARN_GAP
-        )
-
-
-def live_rates(session: Session) -> list[LiveRate]:
-    rows = session.execute(
-        select(
-            BriefClaim.kind,
-            func.count(func.distinct(BriefClaim.survey_date)),
-            func.count(BriefClaim.hit),
-            func.count().filter(BriefClaim.hit.is_(True)),
-        )
-        .where(BriefClaim.scored_date.is_not(None))
-        .group_by(BriefClaim.kind)
-    ).all()
-    found = {kind: LiveRate(kind, briefs, judged, hits) for kind, briefs, judged, hits in rows}
-    return [found.get(k, LiveRate(k, 0, 0, 0)) for k in ("confirmed", "current")]

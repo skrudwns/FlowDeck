@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from statistics import median
 from typing import Any
 
-from flowdeck.chamgagyeok.derive import regular_price, unit_label, unit_price
+from flowdeck.chamgagyeok.derive import REGULAR_WINDOW, regular_price, unit_label, unit_price
 
 # 카드를 만들려면 이번 조사일에 가격이 있는 체인이 이만큼 있어야 한다 (AN-0008과 같다)
 MIN_CHAINS = 3
@@ -39,6 +39,15 @@ class ProductCard:
     unit_label: str | None = None
     # 체인 → 평소 가격 (최근 조사에서 세일 표기가 아닌 가격 중 가장 흔한 값, ADR-0019)
     regular: dict[str, float] | None = None
+    # 아래는 설명용 (ADR-0025 8절): 답을 계산한 같은 값
+    # 체인 → 이번 조사일 점포 수
+    stores: dict[str, int] = field(default_factory=dict)
+    # 체인 → 평소 가격을 잰 (조사일, 가격, 세일 여부), 오래된 것부터
+    regular_history: dict[str, tuple[tuple[str, float, bool | None], ...]] = field(
+        default_factory=dict
+    )
+    # 용량 (총량, 총량 단위, 기준량, 기준량 단위). 모르면 None
+    size: tuple | None = None
 
     @property
     def cheapest_regular(self) -> float | None:
@@ -101,6 +110,16 @@ class Brief:
     position_base_date: str | None = None
     # 이마트·현대백화점에서 이전 조사보다 5% 이상 오른 가격 (AN-0009 C4')
     rises: list[Rise] = field(default_factory=list)
+    # 카드를 만들지 못한 상품: goodId → (이름, 이번 조사에 가격이 있는 체인 수)
+    skipped: dict[str, tuple[str, int]] = field(default_factory=dict)
+    # 이번 조사일 관측이 온 수집 실행 (출처 추적, ADR-0025 8절)
+    run_ids: tuple[int, ...] = ()
+    # 체인 → 위치 변화의 기준 조사일 위치
+    position_base: dict[str, float] = field(default_factory=dict)
+    # 이번 조사일 자료의 크기 (완전성, ADR-0025 6절): 가격이 있는 체인·점포·상품 수
+    chains_priced: int = 0
+    stores_priced: int = 0
+    goods_priced: int = 0
 
     @property
     def lowest_chain(self) -> str | None:
@@ -182,20 +201,24 @@ def build_brief(rows: list[dict[str, Any]], chains: tuple[str, ...]) -> Brief:
         }
 
     cards = []
+    skipped: dict[str, tuple[str, int]] = {}
     for good in sorted(names, key=lambda g: (categories.get(g) or "", names[g])):
         now = chain_prices(good, current)
         if len(now) < MIN_CHAINS:
+            skipped[good] = (names[good], len(now))
             continue
         before = chain_prices(good, previous_date)
         cheapest, previous_cheapest = _cheapest(now), _cheapest(before)
         regular = {}
+        regular_history = {}
         for c in now:
-            history = [
-                (median(store_prices[(good, d, c)]), chain_sale.get((good, d, c)))
+            dated = [
+                (d, median(store_prices[(good, d, c)]), chain_sale.get((good, d, c)))
                 for d in dates
                 if (good, d, c) in store_prices
             ]
-            value = regular_price(history)
+            value = regular_price([(price, sale) for _, price, sale in dated])
+            regular_history[c] = tuple(dated[-REGULAR_WINDOW:])
             if value is not None:
                 regular[c] = value
         size = units.get(good, (None, None, None, None))
@@ -213,6 +236,9 @@ def build_brief(rows: list[dict[str, Any]], chains: tuple[str, ...]) -> Brief:
                 unit_price=unit_price(min(now.values()), *size),
                 unit_label=unit_label(size[2], size[3]),
                 regular=regular,
+                stores={c: len(store_prices[(good, current, c)]) for c in now},
+                regular_history=regular_history,
+                size=size if size[0] else None,
             )
         )
 
@@ -222,6 +248,7 @@ def build_brief(rows: list[dict[str, Any]], chains: tuple[str, ...]) -> Brief:
     positions = positions_at(current)
     change: dict[str, float] = {}
     base_date = None
+    base: dict[str, float] = {}
     if len(dates) > POSITION_LOOKBACK:
         base_date = dates[-1 - POSITION_LOOKBACK]
         base = positions_at(base_date)
@@ -243,4 +270,21 @@ def build_brief(rows: list[dict[str, Any]], chains: tuple[str, ...]) -> Brief:
         position_change=change,
         position_base_date=base_date,
         rises=rises,
+        skipped=skipped,
+        run_ids=tuple(
+            sorted({r["run_id"] for r in rows if r.get("date") == current and r.get("run_id")})
+        ),
+        position_base={c: base[c] for c in change},
+        chains_priced=len({c for (_, d, c) in store_prices if d == current}),
+        stores_priced=len(
+            {
+                r["store_id"]
+                for r in rows
+                if r.get("date") == current
+                and r.get("price") is not None
+                and r.get("chain") in chains
+                and r.get("store_id")
+            }
+        ),
+        goods_priced=len({g for (g, d, _) in store_prices if d == current}),
     )

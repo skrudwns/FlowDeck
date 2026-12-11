@@ -30,7 +30,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from flowdeck.brief import scoring
+from flowdeck.brief import dashboard, data_status, explain, scoring, subscriptions, track_record
 from flowdeck.brief.answers import answers_json, brief_answers
 from flowdeck.brief.cards import POSITION_LOOKBACK, build_brief
 from flowdeck.brief.render import render_csv, render_markdown
@@ -141,6 +141,14 @@ def main(argv: list[str] | None = None) -> int:
     brief.add_argument("--keyword", nargs="*", default=[], help="관심 상품 이름·분류 검색어")
     brief.add_argument("--good", nargs="*", default=[], help="관심 상품 goodId")
     brief.add_argument(
+        "--subscriptions",
+        type=Path,
+        help="구독 설정(*.toml) 디렉터리. 설정마다 맞춤 브리프 (ADR-0021)",
+    )
+    brief.add_argument(
+        "--subscription-out", type=Path, help="맞춤 브리프를 쓸 디렉터리 (--subscriptions와 같이)"
+    )
+    brief.add_argument(
         "--record",
         action="store_true",
         help="카드를 남기고 지난 카드를 채점한다 (ADR-0020). 정기 실행에서만 켠다",
@@ -164,9 +172,32 @@ def main(argv: list[str] | None = None) -> int:
     )
     openapi.add_argument("out", type=Path)
 
+    trust = commands.add_parser(
+        "trust", help="신뢰도: 사전 등록 대장, 근거 카드, 확인 (ADR-0025)"
+    ).add_subparsers(dest="action", required=True)
+    trust_ledger = trust.add_parser("ledger", help="분석 노트와 git 이력으로 대장 만들기")
+    trust_ledger.add_argument("--write", action="store_true", help="docs/analysis/LEDGER.md에 쓰기")
+    trust.add_parser("check", help="카드 목록 숫자가 사전 등록된 분석과 맞는지 확인")
+    trust_card = trust.add_parser("card", help="인사이트 근거 카드 보기")
+    trust_card.add_argument("key", help="카드 목록 키 (예: confirmed)")
+    trust_card.add_argument("--live", action="store_true", help="DB의 실제 적중률을 같이 보인다")
+    trust.add_parser("changes", help="인사이트의 바뀐 기록 (감시 상태, 되돌림)")
+    trust_restore = trust.add_parser(
+        "restore", help="자동 강등한 카드를 사람이 확인하고 되돌린다 (ADR-0021)"
+    )
+    trust_restore.add_argument("key", help="카드 목록 키 (예: confirmed)")
+    trust_restore.add_argument("--reason", required=True, help="되돌리는 이유 (기록에 남는다)")
+    trust_restore.add_argument("--link", help="근거 링크 (분석 노트, PR 등)")
+
     args = parser.parse_args(argv)
     if args.command == "openapi":
         return _openapi(args.out)
+    if (
+        args.command == "trust"
+        and args.action in ("ledger", "check", "card")
+        and not args.__dict__.get("live")
+    ):
+        return _trust(args, None)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     session_factory = make_session_factory(make_engine())
 
@@ -201,6 +232,8 @@ def main(argv: list[str] | None = None) -> int:
         return _chamgagyeok(session_factory, args)
     if args.command == "costs":
         return _costs(session_factory, args)
+    if args.command == "trust":
+        return _trust(args, session_factory)
     if args.command == "brief":
         return _brief(
             session_factory,
@@ -210,6 +243,8 @@ def main(argv: list[str] | None = None) -> int:
             args.good,
             record=args.record,
             answers_path=args.answers,
+            subscriptions_dir=args.subscriptions,
+            subscription_out=args.subscription_out,
         )
     if args.action == "add":
         return _add(session_factory, args.pcodes)
@@ -465,7 +500,13 @@ def _brief(
     goods: list[str],
     record: bool = False,
     answers_path: Path | None = None,
+    subscriptions_dir: Path | None = None,
+    subscription_out: Path | None = None,
 ) -> int:
+    if (subscriptions_dir is None) != (subscription_out is None):
+        print("--subscriptions와 --subscription-out은 같이 준다", file=sys.stderr)
+        return 2
+    subs = subscriptions.load_dir(subscriptions_dir) if subscriptions_dir else []
     with session_factory() as session:
         # 카드는 마지막 두 조사일, 평소 가격은 최근 REGULAR_WINDOW번 조사(ADR-0019),
         # 체인 위치 변화는 POSITION_LOOKBACK번 전 조사와 비교한다 (AN-0009)
@@ -477,19 +518,109 @@ def _brief(
         brief = build_brief(rows, CHAMGAGYEOK_CHAINS)
         if record:
             scored = scoring.score_claims(session, CHAMGAGYEOK_CHAINS)
-            recorded = scoring.record_claims(session, brief)
+            session.flush()
+            live = track_record.live_records(session)
+            for change in track_record.record_changes(session, live):
+                print(f"감시: {change.insight} {change.old} → {change.new} ({change.reason})")
+            # 강등한 카드는 이번 브리프부터 관측으로만 보이지만 기록은 남긴다(ADR-0021).
+            # 적중률을 말하지 않았으니 말한 적중률은 비운다
+            silent = frozenset(r.kind for r in live if r.downgraded)
+            recorded = scoring.record_claims(session, brief, silent, CHAMGAGYEOK_CHAINS)
             session.commit()
             print(f"지난 카드 채점 {scored}건, 이번 카드 새로 남김 {recorded}건")
-        live = scoring.live_rates(session)
-    out.write_text(render_markdown(brief, label, keywords, goods, live=live), encoding="utf-8")
+        live = track_record.live_records(session)
+        context = data_status.load_context(session, brief)
+    downgrades = {r.kind: track_record.downgrade_text(r) for r in live if r.downgraded}
+    text = render_markdown(brief, label, keywords, goods, live=live, context=context)
+    out.write_text(text, encoding="utf-8")
     print(f"저장: {out} (상품 {len(brief.cards)}개, 조사일 {brief.date})")
     if csv_path:
         csv_path.write_text(render_csv(brief), encoding="utf-8")
         print(f"저장: {csv_path}")
+    items = brief_answers(brief, downgrades, context) if answers_path or subs else []
     if answers_path:
-        items = brief_answers(brief)
         answers_path.write_text(answers_json(items), encoding="utf-8")
         print(f"저장: {answers_path} (답 항목 {len(items)}개)")
+    if subs:
+        subscription_out.mkdir(parents=True, exist_ok=True)
+        status = data_status.brief_status(brief, context)
+        delayed = data_status.delayed_note(status) if status["timeliness"]["stale"] else None
+        source = explain.provenance(brief)["text"]
+        for sub in subs:
+            picked = subscriptions.select(items, sub)
+            missing = subscriptions.unanswered(brief, sub)
+            path = subscription_out / f"{sub.key}.md"
+            path.write_text(
+                subscriptions.render(sub, picked, brief.date, missing, delayed, source),
+                encoding="utf-8",
+            )
+            # 같은 자료 모형으로 그린 대시보드 한 장 (보내거나 올리는 용도)
+            model = subscriptions.view(sub, picked, brief.date, missing, delayed, source)
+            (subscription_out / f"{sub.key}.html").write_text(
+                dashboard.render_html(model), encoding="utf-8"
+            )
+            print(f"저장: {path} (+ .html) ({sub.name}, 답 항목 {len(picked)}개)")
+    return 0
+
+
+def _trust(args, session_factory) -> int:
+    from flowdeck.brief.catalog import CATALOG
+    from flowdeck.trust.card import render_card
+    from flowdeck.trust.check import check
+    from flowdeck.trust.ledger import (
+        LEDGER_JSON_PATH,
+        LEDGER_PATH,
+        find_root,
+        load_ledger,
+        render,
+        to_json,
+    )
+
+    root = find_root()
+    if args.action == "ledger":
+        notes = load_ledger(root)
+        text = render(notes)
+        if args.write:
+            (root / LEDGER_PATH).write_text(text)
+            (root / LEDGER_JSON_PATH).write_text(to_json(notes))
+            print(f"{LEDGER_PATH}, {LEDGER_JSON_PATH} 갱신")
+        else:
+            print(text)
+        return 0
+    if args.action == "check":
+        problems = check(root)
+        for problem in problems:
+            print(f"- {problem}")
+        print("문제 없음" if not problems else f"문제 {len(problems)}개")
+        return 1 if problems else 0
+    if args.action == "changes":
+        with session_factory() as session:
+            rows = track_record.changes(session)
+        for c in rows:
+            link = f" {c.link}" if c.link else ""
+            day = f"{c.changed_at:%Y-%m-%d}"
+            print(f"{day} {c.insight} {c.field}: {c.old} → {c.new} ({c.reason}){link}")
+        print(f"기록 {len(rows)}개")
+        return 0
+    if args.key not in CATALOG:
+        print(f"모르는 카드: {args.key}. 있는 것: {', '.join(CATALOG)}")
+        return 2
+    if args.action == "restore":
+        with session_factory() as session:
+            try:
+                change = track_record.restore(session, args.key, args.reason, args.link)
+            except ValueError as e:
+                print(e)
+                return 1
+            session.commit()
+            print(f"{change.insight}: {change.old} → {change.new} ({change.reason})")
+        return 0
+    live, history = None, None
+    if session_factory is not None:
+        with session_factory() as session:
+            live = next((r for r in track_record.live_records(session) if r.kind == args.key), None)
+            history = track_record.changes(session, args.key)
+    print(render_card(CATALOG[args.key], load_ledger(root), live, history))
     return 0
 
 

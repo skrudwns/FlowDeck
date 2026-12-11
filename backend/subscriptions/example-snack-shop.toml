@@ -1,0 +1,4 @@
+# 예시 구독 설정 (ADR-0021 2단계). 실제 사용자의 설정은 이 저장소에 두지 않는다
+name = "예시: 동네 슈퍼 라면과 과자"
+purposes = ["sourcing", "substitute", "watch"]
+categories = ["라면", "컵라면", "스낵과자", "초코파이류"]
