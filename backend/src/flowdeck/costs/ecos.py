@@ -25,6 +25,16 @@ TABLES = {
 KEEP_SECOND = {"731Y004": "0000100", "401Y015": "W"}
 PAGE = 10000
 MAX_CALLS = 60
+# ECOS 응답 시간은 같은 크기 요청도 5~20초로 들쭉날쭉하다(2026-12-11 확인). 이력 채워 넣기에서
+# 60초 읽기 시간 초과가 한 번 났다. 시간 초과·연결 실패·5xx는 기다렸다 다시 보낸다
+TIMEOUT = 120
+# 이력 채워 넣기는 1년씩 나눠 받는다. 10년 범위는 뒤쪽 쪽을 달라고 하면 ECOS가 "검색범위가
+# 적정범위를 초과하여 1분 TIMEOUT"(ERROR-400)으로 거절했다(2026-12-11, 수입물가 401Y015).
+# 1년 범위는 통계표마다 대개 1만 행 안쪽이라 한두 쪽이다
+BACKFILL_YEARS = 1
+# 이력 채워 넣기의 요청 상한: 2010년부터 17년 × 통계표 4개 × 1~2쪽
+BACKFILL_MAX_CALLS = 300
+RETRY_WAITS = (5, 15)
 
 
 class EcosClient:
@@ -34,10 +44,12 @@ class EcosClient:
         transport: httpx.BaseTransport | None = None,
         delay_seconds: float = 0.3,
         max_calls: int = MAX_CALLS,
+        retry_waits: tuple[float, ...] = RETRY_WAITS,
     ) -> None:
         self._key = key
-        self._http = httpx.Client(timeout=60, transport=transport)
+        self._http = httpx.Client(timeout=TIMEOUT, transport=transport)
         self._delay = delay_seconds
+        self._retry_waits = retry_waits
         self.calls = 0
         self.max_calls = max_calls
 
@@ -51,10 +63,7 @@ class EcosClient:
         url = (
             f"{BASE_URL}/StatisticSearch/{self._key}/json/kr/{first}/{last}/{table}/M/{start}/{end}"
         )
-        try:
-            response = self._http.get(url)
-        except httpx.TransportError as e:
-            raise FetchError(f"ECOS {table}: 연결 실패 {e!r}") from e
+        response = self._get(table, url)
         if response.status_code != 200:
             raise FetchError(f"ECOS {table}: HTTP {response.status_code}")
         body = response.json()
@@ -66,6 +75,21 @@ class EcosClient:
             raise FetchError(f"ECOS {table}: {result.get('CODE')} {result.get('MESSAGE')}")
         data = body["StatisticSearch"]
         return int(data["list_total_count"]), data.get("row", [])
+
+    def _get(self, table: str, url: str) -> httpx.Response:
+        """시간 초과·연결 실패·5xx면 RETRY_WAITS만큼 기다렸다 다시 보낸다. 다시 보낸 것은 요청
+        수(calls)에 세지 않는다: 상한은 한 번 실행에서 보내려는 쪽 수를 막는 것이다."""
+        for attempt, wait in enumerate((*self._retry_waits, None)):
+            try:
+                response = self._http.get(url)
+            except httpx.TransportError as e:
+                if wait is None:
+                    raise FetchError(f"ECOS {table}: 연결 실패 {e!r} ({attempt + 1}번 시도)") from e
+            else:
+                if response.status_code < 500 or wait is None:
+                    return response
+            time.sleep(wait)
+        raise AssertionError("unreachable")
 
     def table_rows(self, table: str, start: str, end: str) -> list[dict]:
         total, rows = self.search(table, start, end, 1, PAGE)

@@ -1,4 +1,5 @@
 import io
+import logging
 from datetime import UTC, date, datetime
 
 import httpx
@@ -146,6 +147,36 @@ def test_ecos_client_pages_and_errors():
     assert "/StatisticSearch/key/json/kr/1/10000/901Y009/M/202609/202611" in calls[0]
 
 
+def test_ecos_client_retries_timeouts_and_server_errors():
+    # 시간 초과 한 번, 503 한 번 뒤 성공하면 세 번째에 받는다. 요청 수는 한 쪽으로 센다
+    attempts = []
+
+    def flaky(request):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise httpx.ReadTimeout("느림", request=request)
+        if len(attempts) == 2:
+            return httpx.Response(503)
+        row = ecos_item("901Y009", "I1", "항목", "202611", "1")
+        return httpx.Response(200, json={"StatisticSearch": {"list_total_count": 1, "row": [row]}})
+
+    client = ecos.EcosClient(
+        "key", transport=httpx.MockTransport(flaky), delay_seconds=0, retry_waits=(0, 0)
+    )
+    assert len(client.table_rows("901Y009", "202609", "202611")) == 1
+    assert len(attempts) == 3 and client.calls == 1
+
+    # 다시 보내도 계속 실패하면 몇 번 시도했는지 적어 멈춘다
+    def down(request):
+        raise httpx.ConnectError("끊김", request=request)
+
+    client = ecos.EcosClient(
+        "key", transport=httpx.MockTransport(down), delay_seconds=0, retry_waits=(0, 0)
+    )
+    with pytest.raises(FetchError, match="3번 시도"):
+        client.table_rows("901Y009", "202609", "202611")
+
+
 def test_ecos_source_fetches_every_table():
     seen = []
 
@@ -160,3 +191,20 @@ def test_ecos_source_fetches_every_table():
     assert seen == list(ecos.TABLES)
     # 환율은 둘째 항목이 월평균(0000100)인 것만 남기므로 둘째 항목이 없는 X는 빠진다
     assert {r["series"].split(":")[0] for r in rows} == {"901Y009", "404Y014"}
+
+
+def test_request_urls_are_not_logged(caplog):
+    # 인증키가 든 요청 주소가 INFO 로그로 나가지 않는다
+    from flowdeck.cli import configure_logging
+
+    configure_logging()
+    client = ecos.EcosClient(
+        "SECRETKEY",
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json={"RESULT": {"CODE": "INFO-200"}})
+        ),
+        delay_seconds=0,
+    )
+    with caplog.at_level(logging.INFO):
+        client.table_rows("901Y009", "202609", "202611")
+    assert "SECRETKEY" not in caplog.text

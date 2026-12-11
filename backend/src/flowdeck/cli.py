@@ -198,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         and not args.__dict__.get("live")
     ):
         return _trust(args, None)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    configure_logging()
     session_factory = make_session_factory(make_engine())
 
     if args.command == "plan":
@@ -366,9 +366,20 @@ def _records_accept(session_factory, run_id: int) -> int:
     return 0
 
 
-def _ecos_client() -> ecos.EcosClient | None:
+# 요청 주소를 INFO로 남기는 라이브러리. ECOS는 인증키를 주소 경로에, 참가격은 쿼리에 넣으므로
+# INFO 로그에 키가 그대로 찍힌다(2026-12-11 로컬 실행에서 확인). 경고 이상만 남긴다
+QUIET_LOGGERS = ("httpx", "httpcore")
+
+
+def configure_logging() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
+def _ecos_client(max_calls: int = ecos.MAX_CALLS) -> ecos.EcosClient | None:
     key = get_settings().ecos_key
-    return ecos.EcosClient(key.get_secret_value()) if key else None
+    return ecos.EcosClient(key.get_secret_value(), max_calls=max_calls) if key else None
 
 
 def _costs_collect(session_factory, job: str, trigger: str) -> int:
@@ -408,17 +419,18 @@ def _costs(session_factory, args) -> int:
         return 0
     since = args.since.replace(day=1)
     rows = worldbank.fetch_monthly(since)
-    client = _ecos_client()
+    client = _ecos_client(ecos.BACKFILL_MAX_CALLS)
     if client is None:
         print("ECOS_KEY가 없어서 World Bank만 채워 넣음", file=sys.stderr)
     else:
         try:
-            # 한 번에 너무 많이 받지 않게 10년씩 나눈다
+            # ECOS가 큰 범위를 거절하므로 BACKFILL_YEARS년씩 나눈다
+            step = ecos.BACKFILL_YEARS
             start = since
             while start <= date.today():
-                end = min(date(start.year + 9, 12, 1), date.today())
+                end = min(date(start.year + step - 1, 12, 1), date.today())
                 rows += ecos.fetch_tables(client, start, end)
-                start = date(start.year + 10, 1, 1)
+                start = date(start.year + step, 1, 1)
         finally:
             print(f"ECOS 요청 {client.calls}건")
             client.close()
