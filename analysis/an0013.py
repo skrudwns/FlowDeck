@@ -87,9 +87,8 @@ def needed_series() -> list[str]:
 
 def load_neon() -> pd.DataFrame:
     from dotenv import dotenv_values
-    from sqlalchemy import bindparam, create_engine, text
-
     from flowdeck.db import sqlalchemy_url
+    from sqlalchemy import bindparam, create_engine, text
 
     url = dotenv_values(HERE.parent / "backend" / ".env.neon")["DATABASE_URL"]
     q = text(
