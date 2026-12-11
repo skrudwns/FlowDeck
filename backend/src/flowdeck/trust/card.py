@@ -87,7 +87,7 @@ def _prediction_rows(
             f"{per_ten(insight.low, insight.high)}"
         )
     else:
-        hit = f"{_pct(insight.rate)}, 구간을 낼 수 없다({insight.dates}개 조사일)"
+        hit = f"{_pct(insight.rate)}, 구간을 낼 수 없다({insight.dates}개 {insight.unit})"
     if insight.observation_only:
         hit += ". 단순 규칙보다 낫지 않아 브리프에는 적중률을 쓰지 않고 관측 사실로만 쓴다"
     if insight.tie_share is not None:
@@ -103,7 +103,7 @@ def _prediction_rows(
         if insight.blind_outside:
             blind += f". {BLIND_NOTE}"
         rows.append(_row("처음 보는 기간에서는", blind))
-    rows.append(_row("몇 번 쟀나", f"판정 {insight.judged:,}건, 조사일 {insight.dates}개"))
+    rows.append(_row("몇 번 쟀나", f"판정 {insight.judged:,}건, {insight.unit} {insight.dates}개"))
     rows.append(_row("등급 이유", grade_reason(insight, signal)))
     registered = (
         f"{note.status}. 규칙 커밋 {note.rules.short} ({note.rules.day}) → "
@@ -145,13 +145,15 @@ def grade_reason(insight: Insight, signal: Signal) -> str:
     if insight.grade == "verified":
         return (
             f"검증됨: 구간 하한 {_pct(insight.low)} ≥ 기준 {threshold:.0%}, "
-            f"기준선과의 차이 구간 하한 {diff[0] * 100:+.1f}%p > 0, 조사일 {insight.dates}개, "
+            f"기준선과의 차이 구간 하한 {diff[0] * 100:+.1f}%p > 0, "
+            f"{insight.unit} {insight.dates}개, "
             "다중 검정 통과"
         )
     reasons = []
     if insight.dates < MIN_DATES:
         reasons.append(
-            f"판정한 조사일이 {insight.dates}개로 {MIN_DATES}개 미만이라 구간을 믿지 않는다"
+            f"판정한 {insight.unit} 수가 {insight.dates}개로 {MIN_DATES}개 미만이라"
+            " 구간을 믿지 않는다"
         )
     if insight.low is not None and threshold is not None and insight.low < threshold:
         reasons.append(f"구간 하한 {_pct(insight.low)}가 기준 {threshold:.0%}보다 낮다")

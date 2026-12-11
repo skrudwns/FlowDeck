@@ -30,7 +30,15 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from flowdeck.brief import dashboard, data_status, explain, scoring, subscriptions, track_record
+from flowdeck.brief import (
+    cost_pressure,
+    dashboard,
+    data_status,
+    explain,
+    scoring,
+    subscriptions,
+    track_record,
+)
 from flowdeck.brief.answers import answers_json, brief_answers
 from flowdeck.brief.cards import POSITION_LOOKBACK, build_brief
 from flowdeck.brief.render import render_csv, render_markdown
@@ -542,6 +550,12 @@ def _brief(
             print(f"지난 카드 채점 {scored}건, 이번 카드 새로 남김 {recorded}건")
         live = track_record.live_records(session)
         context = data_status.load_context(session, brief)
+        # 원가 압력(AN-0013 S5)은 가격 변동 감시를 보는 구독 설정이 있을 때만 읽는다
+        costs = (
+            cost_pressure.signals(cost_pressure.load(session))
+            if any("watch" in sub.purposes for sub in subs)
+            else []
+        )
     downgrades = {r.kind: track_record.downgrade_text(r) for r in live if r.downgraded}
     text = render_markdown(brief, label, keywords, goods, live=live, context=context)
     out.write_text(text, encoding="utf-8")
@@ -561,13 +575,14 @@ def _brief(
         for sub in subs:
             picked = subscriptions.select(items, sub)
             missing = subscriptions.unanswered(brief, sub)
+            mine = subscriptions.costs_for(brief, sub, costs)
             path = subscription_out / f"{sub.key}.md"
             path.write_text(
-                subscriptions.render(sub, picked, brief.date, missing, delayed, source),
+                subscriptions.render(sub, picked, brief.date, missing, delayed, source, mine),
                 encoding="utf-8",
             )
             # 같은 자료 모형으로 그린 대시보드 한 장 (보내거나 올리는 용도)
-            model = subscriptions.view(sub, picked, brief.date, missing, delayed, source)
+            model = subscriptions.view(sub, picked, brief.date, missing, delayed, source, mine)
             (subscription_out / f"{sub.key}.html").write_text(
                 dashboard.render_html(model), encoding="utf-8"
             )

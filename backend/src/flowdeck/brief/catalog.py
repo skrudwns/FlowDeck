@@ -19,6 +19,8 @@ from dataclasses import dataclass
 # 근거 카드에 적는 자료 출처와 이용 조건 표시 (ADR-0024, ADR-0025 6절)
 DATA_SOURCES = {
     "chamgagyeok": "한국소비자원 참가격 생필품 가격 정보 (공공누리 제1유형: 출처 표시)",
+    "ecos": "한국은행 경제통계시스템(ECOS) 수입물가지수(원화기준)·소비자물가지수(국가데이터처 작성)"
+    " (ECOS 이용약관 제5조: 출처를 밝히고 상업적 이용 가능)",
 }
 
 # AN-0010이 잰 자료 (Neon 관측 테이블)
@@ -96,6 +98,10 @@ class Insight:
     limits: tuple[str, ...] = ()  # 언제 틀리나: 분석 노트 한계에서 사람이 골라 옮긴다
     signal: str | None = None  # 사전 등록 대장의 신호 (예: "AN-0010:C1b")
     data: tuple[str, ...] = ("chamgagyeok",)  # DATA_SOURCES의 키
+    # 판정을 묶은 단위(dates가 세는 것). 참가격 카드는 조사일, 원가 카드는 연도
+    unit: str = "조사일"
+    # "다음 조사에도"로 말하지 않는 예측의 근거 한 줄 (원가 압력: 12개월 안)
+    claim: str | None = None
 
     @property
     def label(self) -> str:
@@ -110,6 +116,8 @@ class Insight:
             return "조사일의 관측값. 앞으로 어떻게 될지 말하지 않는다"
         if self.observation_only:
             return "관측 사실. 단순 규칙보다 나은 예측이 아니라 적중률은 적지 않는다"
+        if self.claim is not None:
+            return self.claim
         span = (
             f", 95% 구간 {self.low:.0%}~{self.high:.0%}({per_ten(self.low, self.high)})"
             if self.low is not None
@@ -124,7 +132,7 @@ class Insight:
         if self.blind_rate is not None:
             text += ". " + self.blind_text()
         if self.grade == "weak":
-            text = f"근거 약함(판정 {self.judged}건, 조사일 {self.dates}개). " + text
+            text = f"근거 약함(판정 {self.judged}건, {self.unit} {self.dates}개). " + text
         return text
 
     def tie_text(self) -> str:
@@ -242,6 +250,43 @@ CATALOG: dict[str, Insight] = {
                 "조사일 한 쌍의 결과다. 같은 조사일 카드끼리는 독립이 아니라"
                 " 62건보다 근거가 약하다",
                 "AN-0008에서 결과를 보고 고른 두 체인이다", STORES,
+            ),
+        ),
+        Insight(
+            key="cost_pressure", name="원가 압력(수입물가 급등 뒤 품목 물가)", kind="prediction",
+            answers=("watch",), requires="구독 상품 분류가 짝지은 소비자물가 품목에 들고,"
+            " 수입물가 품목이 12개월 안에 6개월 15% 넘게 오름",
+            rate=0.860, low=0.769, high=0.921,
+            baseline=0.322, baseline_rule="급등이 없던 달에 같은 방식으로 잰 비율",
+            grade="verified", judged=43, dates=6, unit="연도", source="AN-0013",
+            question="원료의 수입물가가 크게 오른 뒤 그 원료로 만드는 품목의 소비자물가가"
+            " 12개월 안에 전체 물가보다 더 오를까",
+            rule="수입물가지수(원화기준) 맥류및잡곡·콩류·원당의 6개월 변화가 15% 이상이고 앞"
+            " 12개월에 같은 신호가 없으면 사건 시작. 짝지은 소비자물가 품목의 지수를 총지수로"
+            " 나눈 값이 그 뒤 12개월 중 한 달이라도 3% 넘게 오르면 맞음",
+            period="2010-07 ~ 2025-11 사건 시작 11개(연도 6개), 판정 43건",
+            signal="AN-0013:S5", data=("ecos",),
+            claim="2010년부터 되짚어 보면 이런 급등 뒤 12개월 안에 짝지은 품목의 물가가 전체"
+            " 물가보다 3% 넘게 더 오른 비율이 86.0%, 95% 구간 77%~92%(10번 중 8~9번)."
+            " 급등이 없던 달은 32.2%. 품목군 평균이라 상품 하나의 가격을 말하지 않는다",
+            limits=(
+                "소비자물가 품목(품목군) 평균이다. 참가격의 특정 상품이 오른다는 뜻이 아니다",
+                "몇 달 뒤인지는 넓게 퍼진다(맞은 경우 3~10개월). 12개월 안이라고만 말한다",
+                "급등이 2010~2012년, 2020~2022년에 몰렸다. 연도 6개로 조건(5개)을 겨우 넘었다",
+                "정부 물가 관리, 국내 원료, 인건비처럼 이 신호에 없는 요인이 크다",
+                "수입물가 품목은 원료 여럿의 평균이다. 맥류및잡곡은 밀과 옥수수를 함께 본다",
+            ),
+        ),
+        Insight(
+            key="cost_change", name="원료 수입물가 6개월 변화", kind="observation",
+            answers=("watch",), requires="구독 상품 분류가 짝지은 소비자물가 품목에 듦",
+            source="AN-0013", data=("ecos",),
+            question="구독 상품의 원료 수입물가는 6개월 새 얼마나 바뀌었나",
+            rule="수입물가지수(원화기준) 맥류및잡곡·콩류·원당의 마지막 달 값 ÷ 6개월 전 값 - 1",
+            period="수입물가지수의 마지막 자료 달",
+            limits=(
+                "수입물가는 다음 달 중순에 나온다. 브리프 조사일보다 한두 달 늦다",
+                "15%보다 작은 변화로는 품목 물가가 더 오를지 말하지 않는다(AN-0013에서 재지 않음)",
             ),
         ),
         Insight(
